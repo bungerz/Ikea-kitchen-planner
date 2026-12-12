@@ -1,6 +1,6 @@
 {
   "name": "ikea-kitchen-planner",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "CASSIOPÉE Ambilly T4 — Full Apartment 3D Studio with Realtime PBR/N8AO & GPU Path Tracing",

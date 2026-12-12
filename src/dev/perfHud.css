@@ -41,4 +41,3 @@
 @media (max-width: 430px), (max-height: 500px) {
   #perf-hud { left: 8px; width: min(292px, calc(100vw - 16px)); max-height: calc(100dvh - 76px); overflow: auto; }
 }
-

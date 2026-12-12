@@ -73,4 +73,3 @@ export class OrbitRun {
     this.previous = { at, calls: render.calls, triangles: render.triangles, textures: memory.textures };
   }
 }
-

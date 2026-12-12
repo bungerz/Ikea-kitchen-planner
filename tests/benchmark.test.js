@@ -68,4 +68,3 @@ test('slow frames and a final partial interval count without movement clamping',
   assert.equal(summary.fps, 5000 / (ORBIT_MS + 5));
   assert.equal(summarizeOrbit([]), null);
 });
-

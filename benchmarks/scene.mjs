@@ -68,4 +68,3 @@ console.log(JSON.stringify({
   estimatedSceneBytes: estimateSceneBytes(scene),
   orbit: [orbit(2560, 1440), orbit(360, 800), orbit(884, 800)]
 }, null, 2));
-

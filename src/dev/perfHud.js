@@ -203,4 +203,3 @@ export function createPerfHud({ renderer, scene, camera, cutaway, settings, requ
     }
   };
 }
-
