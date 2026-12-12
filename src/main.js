@@ -1,4 +1,5 @@
 import './styles/main.css';
+import './ui/shopping.css';
 import './interaction/walk.css';
 import './interaction/selection.css';
 import { initWorkspace, setWorkspaceLocale } from './ui/workspace.js';
@@ -1046,6 +1047,10 @@ function bindEvents() {
     manipulator.updateSelectionVisual();
   });
 
+  document.getElementById('budget-content').addEventListener('shopping-change', () => {
+    store.commit(state.locale === 'fr' ? 'Achats' : 'Shopping');
+    renderTopBar(state);
+  });
   document.getElementById('top-budget-pill').addEventListener('click', () => openDrawer('budget'));
 
   document.getElementById('btn-theme').addEventListener('click', () => {

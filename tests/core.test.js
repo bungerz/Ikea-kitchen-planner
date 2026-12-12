@@ -87,9 +87,9 @@ test('computeApartmentBudget computes accurate totals, Dulux paint pots, and val
   assert.equal(b1.totals.paintEur, 168);
 
   const csv = exportBudgetCsv(b1);
-  assert.ok(csv.startsWith('Category,Room,Item,Detail,Qty,Unit Price (EUR),Total (EUR)'));
+  assert.ok(csv.startsWith('Room,Item,Brand,Product / Series,Reference / Article no.'));
   assert.ok(csv.includes('Dulux Valentine'));
-  assert.ok(csv.includes(`TOTAL,,All Categories,,,,${b1.totals.grandTotalEur}`));
+  assert.equal(csv.split('\r\n').at(-1).split(',')[9], String(b1.totals.grandTotalEur));
 });
 
 test('state serialization, JSON import validation, and undo/redo work reliably', () => {
