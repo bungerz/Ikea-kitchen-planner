@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { denoiseTiles } from '../render/photoPolicy.js';
 
 /* =========================================================================
  * AI DENOISER (Intel Open Image Denoise UNet running in TensorFlow.js)
@@ -12,6 +12,13 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
  * ========================================================================= */
 
 let denoiserPromise = null;
+let queue = Promise.resolve();
+
+function checkRun(signal, renderer) {
+  if (signal?.aborted || renderer.getContext().isContextLost()) {
+    throw new DOMException('Accumulation changed', 'AbortError');
+  }
+}
 
 async function getDenoiser() {
   if (!denoiserPromise) {
@@ -34,15 +41,7 @@ async function getDenoiser() {
   return denoiserPromise;
 }
 
-// Copies a (multisampled) texture into a single-sample float target so it can be read back.
-const copyQuad = new FullScreenQuad(new THREE.ShaderMaterial({
-  uniforms: { map: { value: null } },
-  depthTest: false,
-  depthWrite: false,
-  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-  fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main(){ gl_FragColor = texture2D(map, vUv); }'
-}));
-
+const white = new THREE.Color(1, 1, 1);
 const albedoMatCache = new WeakMap();
 function albedoMaterialFor(mat) {
   let m = albedoMatCache.get(mat);
@@ -56,72 +55,87 @@ function albedoMaterialFor(mat) {
       alphaTest: mat.alphaTest || 0,
       side: mat.side
     });
-    // Metals reflect their surroundings: OIDN expects a bright albedo for them.
-    if ((mat.metalness ?? 0) > 0.5) m.color.lerp(new THREE.Color(1, 1, 1), 0.6);
+    m.toneMapped = false;
     albedoMatCache.set(mat, m);
   }
-  m.color.copy(mat.color || m.color);
+  m.color.set(mat.color ?? 0xffffff);
+  if ((mat.metalness ?? 0) > 0.5) m.color.lerp(white, 0.6);
+  if (Boolean(m.map) !== Boolean(mat.map)) m.needsUpdate = true;
   m.map = mat.map || null;
+  m.opacity = mat.opacity ?? 1;
   return m;
 }
 
 const normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
 
-function renderGuide(renderer, scene, camera, w, h, kind) {
-  const msaa = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
-  const flat = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType });
-
+// Both guides are bounded to [0, 1]. One RGBA8 target replaces the former
+// multisampled half-float scene + fullscreen float copy per guide.
+function renderGuide(renderer, scene, camera, target, kind) {
   const swapped = [];
-  const savedBackground = scene.background;
+  const background = scene.background;
+  const override = scene.overrideMaterial;
   const savedClear = renderer.getClearColor(new THREE.Color());
   const savedAlpha = renderer.getClearAlpha();
-
-  if (kind === 'albedo') {
-    scene.traverseVisible(obj => {
-      if (!obj.isMesh || !obj.material) return;
-      swapped.push([obj, obj.material]);
-      obj.material = Array.isArray(obj.material)
-        ? obj.material.map(albedoMaterialFor)
-        : albedoMaterialFor(obj.material);
-    });
-    // Background pixels keep the sky radiance as albedo (clamped later).
-  } else {
-    scene.overrideMaterial = normalMat;
-    scene.background = null;
-    renderer.setClearColor(new THREE.Color(0.5, 0.5, 0.5), 1); // encodes a zero normal
-  }
-
   const prevTarget = renderer.getRenderTarget();
-  renderer.setRenderTarget(msaa);
-  renderer.clear();
-  renderer.render(scene, camera);
-  copyQuad.material.uniforms.map.value = msaa.texture;
-  renderer.setRenderTarget(flat);
-  copyQuad.render(renderer);
-  renderer.setRenderTarget(prevTarget);
-
-  swapped.forEach(([obj, mat]) => { obj.material = mat; });
-  scene.overrideMaterial = null;
-  scene.background = savedBackground;
-  renderer.setClearColor(savedClear, savedAlpha);
-
-  const data = readRgb(renderer, flat, w, h, kind === 'albedo');
-  msaa.dispose();
-  flat.dispose();
-  return data;
+  const shadows = renderer.shadowMap.autoUpdate;
+  try {
+    renderer.shadowMap.autoUpdate = false;
+    if (kind === 'albedo') {
+      scene.overrideMaterial = null;
+      scene.traverseVisible(obj => {
+        if (!obj.isMesh || !obj.material) return;
+        swapped.push([obj, obj.material]);
+        obj.material = Array.isArray(obj.material)
+          ? obj.material.map(albedoMaterialFor) : albedoMaterialFor(obj.material);
+      });
+    } else {
+      scene.overrideMaterial = normalMat;
+      scene.background = null;
+      renderer.setClearColor(new THREE.Color(0.5, 0.5, 0.5), 1);
+    }
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(scene, camera);
+  } finally {
+    for (const [obj, mat] of swapped) obj.material = mat;
+    scene.overrideMaterial = override;
+    scene.background = background;
+    renderer.shadowMap.autoUpdate = shadows;
+    renderer.setClearColor(savedClear, savedAlpha);
+    renderer.setRenderTarget(prevTarget);
+  }
 }
 
-function readRgb(renderer, target, w, h, clamp01) {
-  const rgba = new Float32Array(w * h * 4);
-  renderer.readRenderTargetPixels(target, 0, 0, w, h, rgba);
-  const rgb = new Float32Array(w * h * 3);
-  for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
-    for (let c = 0; c < 3; c++) {
-      let v = rgba[i + c];
-      if (!Number.isFinite(v)) v = 0;
-      rgb[j + c] = clamp01 ? Math.min(1, Math.max(0, v)) : Math.max(0, v);
+async function readPixels(renderer, target, y, height, buffer) {
+  if (renderer.readRenderTargetPixelsAsync) {
+    await renderer.readRenderTargetPixelsAsync(target, 0, y, target.width, height, buffer);
+  } else {
+    renderer.readRenderTargetPixels(target, 0, y, target.width, height, buffer);
+  }
+}
+
+async function readColor(renderer, target, signal) {
+  const { width, height } = target;
+  const half = target.texture.type === THREE.HalfFloatType;
+  const Format = half ? Uint16Array : Float32Array;
+  const step = Math.min(height, 256);
+  const rgba = new Format(width * step * 4);
+  const rgb = new Float32Array(width * height * 3);
+  let peak = 0;
+  for (let y = 0; y < height; y += step) {
+    const rows = Math.min(step, height - y);
+    await readPixels(renderer, target, y, rows, rgba.subarray(0, width * rows * 4));
+    checkRun(signal, renderer);
+    for (let i = 0, j = y * width * 3; i < width * rows * 4; i += 4) {
+      for (let c = 0; c < 3; c++) {
+        const v = half ? THREE.DataUtils.fromHalfFloat(rgba[i + c]) : rgba[i + c];
+        const safe = Number.isFinite(v) ? Math.min(HDR_Y_MAX, Math.max(0, v)) : 0;
+        rgb[j++] = safe;
+        peak = Math.max(peak, safe);
+      }
     }
   }
+  if (!peak) throw new Error('Empty path tracing buffer');
   return rgb;
 }
 
@@ -171,44 +185,89 @@ function autoexposure(rgb, w, h) {
   return count > 0 ? 0.18 / Math.pow(2, logSum / count) : 1;
 }
 
-/**
- * Denoise the path tracer's current accumulation.
- * @returns {Promise<THREE.DataTexture>} linear HDR RGBA float texture, same size as the target.
- */
-export async function denoisePathTrace({ renderer, scene, camera, colorTarget, quality = 'balanced' }) {
-  const w = colorTarget.width;
-  const h = colorTarget.height;
+function inputTile(data, imageWidth, tile, guide) {
+  const rgb = new Float32Array(tile.width * tile.height * 3);
+  for (let y = 0, dest = 0; y < tile.height; y++) {
+    const offset = (tile.bottom + y) * imageWidth + tile.left;
+    if (guide) {
+      for (let i = offset * 4; i < (offset + tile.width) * 4; i += 4) {
+        rgb[dest++] = data[i] / 255;
+        rgb[dest++] = data[i + 1] / 255;
+        rgb[dest++] = data[i + 2] / 255;
+      }
+    } else {
+      rgb.set(data.subarray(offset * 3, (offset + tile.width) * 3), dest);
+      dest += tile.width * 3;
+    }
+  }
+  return rgb;
+}
 
-  // Read everything synchronously first, so the scene can't change under us.
-  const color = readRgb(renderer, colorTarget, w, h, false);
-  const albedo = renderGuide(renderer, scene, camera, w, h, 'albedo');
-  const normal = renderGuide(renderer, scene, camera, w, h, 'normal');
+async function denoise({ renderer, scene, camera, colorTarget, quality, limited, signal }) {
+  checkRun(signal, renderer);
+  const { width, height } = colorTarget;
+  const color = await readColor(renderer, colorTarget, signal);
+  checkRun(signal, renderer);
+  const target = new THREE.WebGLRenderTarget(width, height, {
+    type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter
+  });
+  const albedo = new Uint8Array(width * height * 4);
+  const normal = new Uint8Array(width * height * 4);
+  try {
+    for (const [kind, data] of [['albedo', albedo], ['normal', normal]]) {
+      renderGuide(renderer, scene, camera, target, kind);
+      await readPixels(renderer, target, 0, height, data);
+      checkRun(signal, renderer);
+    }
+  } finally {
+    target.dispose();
+  }
 
   const d = await getDenoiser();
-  d.quality = quality; // 'fast' uses the small weights (mobile)
-  d.width = w;
-  d.height = h;
-  // (The package forces tiling itself whenever aux buffers are used.)
-  const scale = autoexposure(color, w, h);
+  checkRun(signal, renderer);
+  d.quality = quality || 'balanced';
+  const scale = autoexposure(color, width, height);
   for (let i = 0; i < color.length; i++) color[i] = puForward(color[i] * scale) * PU_NORM;
-  d.setInputData('color', color, { channels: 3 });
-  d.setInputData('albedo', albedo, { channels: 3 });
-  d.setInputData('normal', normal, { channels: 3 });
-  const out = await d.execute();
-
-  const rgba = new Float32Array(w * h * 4);
-  const invScale = 1 / scale;
-  for (let i = 0, j = 0; j < rgba.length; i += 3, j += 4) {
-    rgba[j] = Math.max(0, puInverse(out[i] / PU_NORM)) * invScale;
-    rgba[j + 1] = Math.max(0, puInverse(out[i + 1] / PU_NORM)) * invScale;
-    rgba[j + 2] = Math.max(0, puInverse(out[i + 2] / PU_NORM)) * invScale;
-    rgba[j + 3] = 1;
+  const rgba = new Uint16Array(width * height * 4);
+  let hasSignal = false;
+  for (const tile of denoiseTiles(width, height, limited)) {
+    checkRun(signal, renderer);
+    d.width = tile.width;
+    d.height = tile.height;
+    d.setInputData('color', inputTile(color, width, tile, false), { channels: 3 });
+    d.setInputData('albedo', inputTile(albedo, width, tile, true), { channels: 3 });
+    d.setInputData('normal', inputTile(normal, width, tile, true), { channels: 3 });
+    const out = await d.execute();
+    checkRun(signal, renderer);
+    const channels = out?.length / (tile.width * tile.height);
+    if (channels !== 3 && channels !== 4) throw new Error('Unexpected denoiser size');
+    for (let y = tile.y; y < tile.top; y++) {
+      for (let x = tile.x; x < tile.right; x++) {
+        const i = ((y - tile.bottom) * tile.width + x - tile.left) * channels;
+        const j = (y * width + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          const value = puInverse(out[i + c] / PU_NORM) / scale;
+          if (!Number.isFinite(value)) throw new Error('Non-finite denoiser output');
+          rgba[j + c] = THREE.DataUtils.toHalfFloat(Math.max(0, Math.min(HDR_Y_MAX, value)));
+          if (rgba[j + c] !== 0) hasSignal = true;
+        }
+        rgba[j + 3] = 0x3c00; // half float 1
+      }
+    }
   }
-  const tex = new THREE.DataTexture(rgba, w, h, THREE.RGBAFormat, THREE.FloatType);
-  // Many mobile GPUs (Adreno, Mali) can't linearly filter float textures.
-  const linearOk = renderer.extensions.has('OES_texture_float_linear');
-  tex.minFilter = linearOk ? THREE.LinearFilter : THREE.NearestFilter;
-  tex.magFilter = tex.minFilter;
+  if (!hasSignal) throw new Error('Empty denoiser output');
+  const tex = new THREE.DataTexture(rgba, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
+  tex.minFilter = tex.magFilter = limited ? THREE.NearestFilter : THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
+}
+
+// The TensorFlow backend is mutable. Never interleave tiles from two photos.
+// Canceled generations discard their output without altering the next job.
+export function denoisePathTrace(options) {
+  const result = queue.then(() => denoise(options));
+  queue = result.then(() => {}, error => {
+    if (error?.name !== 'AbortError') denoiserPromise = null;
+  });
+  return result;
 }

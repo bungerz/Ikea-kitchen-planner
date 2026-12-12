@@ -2,25 +2,16 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import {
   WebGLPathTracer,
+  PhysicalCamera,
   ProceduralEquirectTexture,
   ShapedAreaLight
 } from 'three-gpu-pathtracer';
 
-/* =========================================================================
- * OVERHAULED WEBGL2 GPU PATH TRACER ("PHOTO RENDER" STUDIO)
- * Key fixes over v1:
- * 1. Removed flat indoor softbox window portals that washed out sun shafts
- * 2. 1024x512 physically-scaled Ambilly HDRI sky with baked Mont Salève /
- *    Jura / Voirons Alpine skyline + high-contrast solar disc (~7x sun/sky)
- * 3. Higher interior bounce depth (5 -> 6 -> 8 bounces) & crisp speculars
- * 4. Sharpness-preserving Firefly-Guard + Adaptive Edge-Stopping À-Trous
- *    Denoiser (ZERO permanent 3x3 box blur!)
- * 5. Live Exposure EV (-1.2..+1.2), Denoise Mode (Off/Subtle/Smooth), and
- *    Interior Lamps (Auto/On/Off) without resetting converged renders!
- * ========================================================================= */
+import { TMA_LIGHT_POINTS } from './catalogs/furniture.js';
+import { areaLightPosition, geometrySignature, photoDimensions, traceTiles } from './render/photoPolicy.js';
 
-// Every profile renders 1 full sample per frame (tiles 1x1) and stops early:
-// the AI denoiser (src/core/denoise.js) turns a few dozen samples into a clean image.
+// Use a full sample during ordinary previews. Large exports and constrained
+// GPUs use progressive tile draws without changing the requested sample count.
 export const RT_PROFILES = {
   fast: {
     key: 'fast',
@@ -277,7 +268,9 @@ function buildAmbillyHdrEnv(sunData, d65Override = false) {
     const down = Math.max(0, -dir.y);
 
     if (d65Override) {
-      const v = Math.max(0.38, 1.05 + 0.45 * up - 0.32 * down);
+      // Same neutral zenith, horizon and ground reflectance as the D65 PMREM.
+      const k = up > 0 ? Math.pow(up, 0.55) : Math.pow(Math.min(1, down * 2.5), 0.7);
+      const v = THREE.MathUtils.lerp(0.888, up > 0 ? 0.716 : 0.392, k);
       color.setRGB(v, v, v);
       return;
     }
@@ -353,6 +346,8 @@ export class KitchenRayTracer {
     this.scene = scene;
     this.camera = camera;
     this.controls = controls;
+    this.aperture = 0;
+    this._traceCamera = null;
     this.lightRefs = lightRefs;
     this.constants = constants;
 
@@ -371,12 +366,18 @@ export class KitchenRayTracer {
     this.gpuLabel = detected.gpuLabel;
     this.profileKey = detected.profileKey;
     this.isSoftware = Boolean(detected.isSoftware);
+    this.limited = detected.profileKey === 'fast';
+    this._sceneSignature = null;
+    this._session = 0;
+    this._photo = null;
+    this._denoiseController = null;
     this.targetSamples = RT_PROFILES[this.profileKey].targetSamples;
     this.currentSunData = null;
     this.currentD65 = false;
 
     this._savedRaster = null;
     this._hiddenMeshes = [];
+    this._lods = [];
     this._hdrEnvTex = null;
     this._rtLightsGroup = null;
     this._rtBackLedLight = null;
@@ -406,6 +407,7 @@ export class KitchenRayTracer {
     if (this.initialized) return;
 
     this._pathTracer = new WebGLPathTracer(this.renderer);
+    this._traceCamera = new PhysicalCamera();
     this._pathTracer.multipleImportanceSampling = true;
     this._pathTracer.transmissiveBounces = 4;
     this._pathTracer.renderDelay = 30;
@@ -413,7 +415,7 @@ export class KitchenRayTracer {
     this._pathTracer.fadeDuration = 90;
     this._pathTracer.rasterizeScene = true;
     this._pathTracer.dynamicLowRes = true;
-    this._pathTracer.lowResScale = 0.45;
+    this._pathTracer.lowResScale = this.limited ? 0.25 : 0.45;
     this._pathTracer.synchronizeRenderSize = true;
 
     this._displayQuad = new FullScreenQuad(createSharpDenoiseDisplayMaterial());
@@ -432,7 +434,7 @@ export class KitchenRayTracer {
 
       // While accumulating, a light edge-stopping blur makes the preview readable.
       // The final image comes from the AI denoiser (or raw samples with denoise off).
-      if (showDenoised || this.denoiseMode === 'off' || samples < 2) {
+      if (showDenoised || this.denoiseMode === 'off' || this.paused || samples < 2 || this.limited) {
         dMat.uniforms.denoiseStrength.value = 0.0;
       } else {
         dMat.uniforms.denoiseStrength.value = samples < 16 ? 0.8 : 0.55;
@@ -440,12 +442,15 @@ export class KitchenRayTracer {
         dMat.uniforms.stepSize.value = samples < 8 ? 2.0 : 1.0;
       }
 
-      this._displayQuad.render(renderer);
-      renderer.autoClear = currentAutoClear;
+      try {
+        this._displayQuad.render(renderer);
+      } finally {
+        renderer.autoClear = currentAutoClear;
+      }
     };
 
     this._buildPhysicalInteriorLights();
-    this._applyProfileSettings(this.profileKey, false);
+    this._applyProfileSettings(this.profileKey);
     this.initialized = true;
   }
 
@@ -468,37 +473,29 @@ export class KitchenRayTracer {
     grp.add(leftLed);
     this._rtLeftLedLight = leftLed;
 
-    // Practical ceiling pendant discs positioned cleanly below shades
     this._rtPendantLights = [];
-    [
-      [1.55, 1.50, 6.40], // Dining pendant
-      [3.85, 1.80, 7.05], // Lounge pendant
-      [2.62, 1.80, 1.64], // Ch. 3 Master pendant
-      [9.71, 1.80, 8.85], // Ch. 1 pendant
-      [6.90, 1.80, 8.85], // Ch. 2 pendant
-      [6.95, 2.38, 4.35], // SDB flush
-      [8.76, 2.38, 4.55]  // WC flush
-    ].forEach(([px, py, pz]) => {
-      const pDisc = new ShapedAreaLight(new THREE.Color('#FFD08A'), 14.0, 0.30, 0.30);
-      pDisc.isCircular = true;
-      pDisc.position.set(px, py, pz);
-      pDisc.rotation.x = -Math.PI / 2;
-      grp.add(pDisc);
-      this._rtPendantLights.push(pDisc);
-    });
-
-    // Chambre 3 TMA #2 twin bedside wall sconces (warm upward/outward glow)
     this._rtSconceLights = [];
-    [[0.73, 1.56, 0.42], [2.83, 1.56, 0.42]].forEach(([sx, sy, sz]) => {
-      const sc = new ShapedAreaLight(new THREE.Color('#FFCA80'), 8.0, 0.14, 0.14);
-      sc.isCircular = true;
-      sc.position.set(sx, sy, sz);
-      sc.rotation.y = Math.PI; // Emit South (+Z) into Master Suite
-      grp.add(sc);
-      this._rtSconceLights.push(sc);
-    });
-
+    for (const point of TMA_LIGHT_POINTS) {
+      const wall = point.kind === 'sconce';
+      const diameter = wall ? 0.14 : point.kind === 'flush' ? 0.26 : 0.30;
+      const light = new ShapedAreaLight(new THREE.Color(wall ? '#FFCA80' : '#FFD08A'), 1, diameter, diameter);
+      light.name = point.id;
+      light.userData.anchor = point;
+      light.isCircular = true;
+      light.position.set(...areaLightPosition(point, this.lightRefs.roomFixtures));
+      if (wall) light.rotation.y = Math.PI;
+      else light.rotation.x = -Math.PI / 2;
+      grp.add(light);
+      (wall ? this._rtSconceLights : this._rtPendantLights).push(light);
+    }
     this._rtLightsGroup = grp;
+  }
+
+  _syncFixtures() {
+    for (const light of this._rtPendantLights) {
+      light.position.set(...areaLightPosition(light.userData.anchor, this.lightRefs.roomFixtures));
+    }
+    for (const light of this.lightRefs.pendantLights || []) light.visible = false;
   }
 
   _configureSceneLightingForRT(sunData, d65Override = false) {
@@ -507,31 +504,35 @@ export class KitchenRayTracer {
     const { sunLight, fillLight, rimLight, underCabLights, pendantLights } = this.lightRefs;
 
     // Disable raster fake fill/point lights so physically-based path tracing takes over cleanly
-    if (fillLight) fillLight.visible = false;
+    if (fillLight) fillLight.visible = Boolean(d65Override);
     if (rimLight) rimLight.visible = false;
     (underCabLights || []).forEach(l => { l.visible = false; });
     (pendantLights || []).forEach(l => { l.visible = false; });
 
-    if (this._hdrEnvTex) this._hdrEnvTex.dispose();
-    this._hdrEnvTex = buildAmbillyHdrEnv(sunData, d65Override);
+    const skyKey = d65Override ? 'd65' : [
+      sunData?.elevationDeg, sunData?.azimuthDeg, sunData?.isNight, sunData?.isTwilight
+    ].join('|');
+    if (!this._hdrEnvTex || skyKey !== this._skyKey) {
+      const next = buildAmbillyHdrEnv(sunData, d65Override);
+      this._hdrEnvTex?.dispose();
+      this._hdrEnvTex = next;
+      this._skyKey = skyKey;
+    }
     this.scene.environment = this._hdrEnvTex;
     this.scene.background = this._hdrEnvTex;
 
     const isNight = Boolean(sunData?.isNight) && !d65Override;
     const isEvening = Boolean(sunData?.lightsRecommendedOn) && !d65Override;
-    const lampsOn = this.lampsMode === 'on'
-      ? true
-      : this.lampsMode === 'off'
-        ? false
-        : (isNight || isEvening);
+    const lampsOn = !d65Override && (this.lampsMode === 'on' ||
+      (this.lampsMode === 'auto' && (isNight || isEvening)));
 
     if (d65Override) {
-      this.scene.environmentIntensity = 1.35;
+      this.scene.environmentIntensity = 0.65;
       this.renderer.toneMappingExposure = 1.0;
       sunLight.visible = true;
       sunLight.color.set('#FFFFFF');
-      sunLight.intensity = 2.6;
-      sunLight.position.set(7.6, 18.0, 13.6);
+      sunLight.intensity = 1.45;
+      sunLight.position.set(2.0, 14.0, 8.0);
     } else if (isNight) {
       this.scene.environmentIntensity = 0.22;
       this.renderer.toneMappingExposure = 1.08;
@@ -547,7 +548,7 @@ export class KitchenRayTracer {
         sunLight.intensity = sunData.sunIntensity * 4.0;
         sunLight.position.set(
           5.6 + sunData.dir.x * 24,
-          Math.max(2.4, sunData.dir.y * 24),
+          Math.max(2.2, sunData.dir.y * 24),
           5.6 + sunData.dir.z * 24
         );
       }
@@ -570,7 +571,14 @@ export class KitchenRayTracer {
 
   _hideRtIncompatibleMeshes() {
     this._hiddenMeshes = [];
+    this._lods = [];
     this.scene.traverse(obj => {
+      if (obj.isLOD && obj.levels.length) {
+        const visibility = obj.levels.map(level => level.object.visible);
+        this._lods.push({ obj, autoUpdate: obj.autoUpdate, visibility });
+        obj.autoUpdate = false;
+        obj.levels.forEach((level, index) => { level.object.visible = index === 0; });
+      }
       if (obj.visible && obj.userData && (obj.userData.hideInRT || obj.userData.isWindowGlass)) {
         obj.visible = false;
         this._hiddenMeshes.push(obj);
@@ -581,9 +589,14 @@ export class KitchenRayTracer {
   _restoreHiddenMeshes() {
     for (const obj of this._hiddenMeshes) obj.visible = true;
     this._hiddenMeshes = [];
+    for (const { obj, autoUpdate, visibility } of this._lods) {
+      obj.autoUpdate = autoUpdate;
+      obj.levels.forEach((level, index) => { level.object.visible = visibility[index] ?? true; });
+    }
+    this._lods = [];
   }
 
-  _applyProfileSettings(profileKey, resetAccumulation = true) {
+  _applyProfileSettings(profileKey) {
     // Support legacy 'mobile' / 'ultra' keys gracefully
     const mapped = profileKey === 'mobile' ? 'fast' : profileKey === 'ultra' ? 'photo' : profileKey;
     const p = RT_PROFILES[mapped] || RT_PROFILES.balanced;
@@ -591,183 +604,272 @@ export class KitchenRayTracer {
     this.targetSamples = p.targetSamples;
 
     if (!this._pathTracer) return;
-    this._pathTracer.renderScale = this.isSoftware ? Math.min(p.renderScale, 0.35) : p.renderScale;
-    this._pathTracer.tiles.set(p.tiles[0], p.tiles[1]);
-    this._pathTracer.bounces = this.isSoftware ? Math.min(p.bounces, 4) : p.bounces;
-    this._pathTracer.filterGlossyFactor = p.filterGlossyFactor;
-    this._pathTracer.textureSize.set(p.textureSize, p.textureSize);
-
-    if (resetAccumulation && this.active) {
-      this._resetRateMeter();
-      this.paused = false;
-      this._pathTracer.pausePathTracing = false;
-      this._pathTracer.updateMaterials();
-      this._pathTracer.reset();
-    }
+    const pt = this._pathTracer;
+    pt.renderScale = this.isSoftware ? 0.35 : this.limited ? Math.min(0.6, p.renderScale) : p.renderScale;
+    pt.tiles.set(...p.tiles);
+    pt.bounces = this.limited ? Math.min(p.bounces, 4) : p.bounces;
+    pt.filterGlossyFactor = p.filterGlossyFactor;
+    const textureSize = this.limited ? 512 : p.textureSize;
+    pt.textureSize.set(textureSize, textureSize);
+    if (this.limited) this.targetSamples = Math.min(64, p.targetSamples);
   }
 
-  _resetRateMeter() {
-    // Every caller of this is resetting the accumulation: any denoised image is now stale.
+  _clearDenoise() {
     this._generation++;
+    this._denoiseController?.abort();
+    this._denoiseController = null;
+    this._denoisedTex?.dispose();
+    this._denoisedTex = null;
     this.denoiseState = 'idle';
+    this.denoiseError = null;
+    this.denoiseMs = 0;
+  }
+
+  _restart() {
+    this._clearDenoise();
     this._rateStartTs = performance.now();
     this._rateStartSamples = 0;
     this.samplesPerSec = 0;
+    this.paused = false;
+    this.hudDirty = true;
+    this._pathTracer.pausePathTracing = false;
+    this._pathTracer.reset();
   }
 
   getMaxDpr() {
-    if (this._photoDpr) return this._photoDpr;
-    return (RT_PROFILES[this.profileKey] || RT_PROFILES.balanced).maxDpr;
+    if (this.photoActive || this.limited) return 1;
+    return RT_PROFILES[this.profileKey].maxDpr;
   }
 
-  _startDenoise() {
-    if (this.denoiseMode !== 'ai' || !this._pathTracer) return;
-    if (this.denoiseState === 'running' || (this.denoiseState === 'done' && this._denoiseGen === this._generation)) return;
-    const gen = this._generation;
-    const quality = (RT_PROFILES[this.profileKey] || RT_PROFILES.balanced).denoiseQuality;
+  get photoActive() {
+    return Boolean(this._photo);
+  }
+
+  _syncLens() {
+    if (!this._traceCamera) return;
+    const lens = this._traceCamera;
+    lens.copy(this.camera, false);
+    lens.focusDistance = Math.max(0.1, this.camera.position.distanceTo(this.controls.target));
+    if (this.aperture) lens.fStop = this.aperture;
+    else lens.bokehSize = 0;
+    lens.updateMatrixWorld(true);
+  }
+
+  _updateCamera() {
+    this._syncLens();
+    this._pathTracer.updateCamera();
+  }
+
+  setDepthOfField(fStop = 0) {
+    const aperture = [2.8, 5.6].includes(fStop) ? fStop : 0;
+    if (this.aperture === aperture) return;
+    this.aperture = aperture;
+    this.notifyCameraChanged();
+  }
+
+  async _startDenoise() {
+    if (!this.active || this.denoiseMode !== 'ai' || this.denoiseState !== 'idle') return;
+    const generation = this._generation;
+    const controller = new AbortController();
+    this._denoiseController = controller;
+    const { signal } = controller;
+    const current = () => generation === this._generation && this.active;
     this.denoiseState = 'running';
-    this.denoiseError = null;
-    const t0 = performance.now();
-    import('./core/denoise.js')
-      .then(mod => mod.denoisePathTrace({
-        renderer: this.renderer,
-        scene: this.scene,
-        camera: this.camera,
+    const started = performance.now();
+    const timeout = setTimeout(() => {
+      if (!current() || signal.aborted) return;
+      controller.abort();
+      this._denoiseFailed(new Error('Denoise timeout'));
+    }, 90000);
+    signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
+    try {
+      const { denoisePathTrace } = await import('./core/denoise.js');
+      if (!current() || signal.aborted) return;
+      const tex = await denoisePathTrace({
+        renderer: this.renderer, scene: this.scene, camera: this.camera,
         colorTarget: this._pathTracer.target,
-        quality
-      }))
-      .then(tex => {
-        if (gen !== this._generation || !this.active) {
-          tex.dispose();
-          // A newer accumulation started meanwhile; let it denoise when it converges.
-          if (this.denoiseState === 'running') this.denoiseState = 'idle';
-          if (this.active && this.paused) this._startDenoise();
-          return;
-        }
-        if (this._denoisedTex) this._denoisedTex.dispose();
-        this._denoisedTex = tex;
-        this._denoiseGen = gen;
-        this.denoiseState = 'done';
-        this.denoiseMs = Math.round(performance.now() - t0);
-        // Draw the clean image now (paused, so this only redraws the display),
-        // so a photo capture right after sees it.
-        this._pathTracer.renderSample();
-        this.hudDirty = true;
-        this._finishPhoto(null);
-      })
-      .catch(err => {
-        console.error('AI denoise failed, showing raw samples:', err);
-        this.denoiseState = 'failed';
-        this.denoiseError = err?.message || String(err);
-        this.hudDirty = true;
-        if (gen === this._generation) this._finishPhoto(null);
+        quality: this.limited ? 'fast' : RT_PROFILES[this.profileKey].denoiseQuality,
+        limited: this.limited, signal
       });
+      if (!current() || signal.aborted) {
+        tex.dispose();
+        return;
+      }
+      this._denoisedTex = tex;
+      this._denoiseGen = generation;
+      this.denoiseState = 'done';
+      this.denoiseMs = Math.round(performance.now() - started);
+      this.redrawDisplayOnly();
+      this._finishPhoto();
+    } catch (error) {
+      if (current() && !signal.aborted) this._denoiseFailed(error);
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
-  /**
-   * Renders a high-resolution, AI-denoised still of the current view.
-   * Resolves once the final image is on the canvas (ready for toDataURL).
-   */
-  renderPhoto({ longSide } = {}) {
+  _denoiseFailed(error) {
+    this._denoisedTex?.dispose();
+    this._denoisedTex = null;
+    this.denoiseState = 'failed';
+    this.denoiseError = error?.message || String(error);
+    try {
+      this.redrawDisplayOnly();
+      this._finishPhoto();
+    } catch (drawError) {
+      this._finishPhoto(drawError);
+    }
+  }
+
+  /** Render the requested aspect with an exact physical drawing buffer. */
+  renderPhoto(options = {}) {
     if (!this.active) return Promise.reject(new Error('Path tracing is not active'));
     if (this._photoRequest) return this._photoRequest.promise;
-    const canvas = this.renderer.domElement;
-    const cssLong = Math.max(canvas.clientWidth, canvas.clientHeight, 1);
-    const target = longSide || (this.profileKey === 'fast' ? 1280 : 1920);
-    this._photoDpr = Math.max(0.5, Math.min(3, target / cssLong));
-    this._pathTracer.renderScale = 1.0;
-    this.renderer.setPixelRatio(this._photoDpr);
-    this._pathTracer.updateCamera();
-    this.paused = false;
-    this._pathTracer.pausePathTracing = false;
-    this._resetRateMeter();
-
+    if (this.photoActive) this.endPhoto();
+    const renderer = this.renderer;
+    const canvas = renderer.domElement;
+    const gl = renderer.getContext();
+    const output = photoDimensions({
+      ...options, aspect: this.camera.aspect,
+      limited: this.limited || this.profileKey === 'fast',
+      maxSize: Math.min(renderer.capabilities.maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
+    });
+    this._photo = {
+      output, size: renderer.getSize(new THREE.Vector2()), dpr: renderer.getPixelRatio(),
+      aspect: this.camera.aspect, fit: canvas.style.objectFit
+    };
+    try {
+      this._pathTracer.renderScale = 1;
+      this._pathTracer.tiles.set(...traceTiles(output.width, output.height, this.limited));
+      canvas.style.objectFit = 'contain';
+      renderer.setDrawingBufferSize(output.width, output.height, 1);
+      if (gl.drawingBufferWidth !== output.width || gl.drawingBufferHeight !== output.height) {
+        throw new Error('Photo buffer unavailable at this size');
+      }
+      this.camera.aspect = output.width / output.height;
+      this.camera.updateProjectionMatrix();
+      this._updateCamera();
+      this._restart();
+    } catch (error) {
+      this.endPhoto();
+      return Promise.reject(error);
+    }
     let resolve, reject;
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
     this._photoRequest = { promise, resolve, reject };
     return promise;
   }
 
-  _finishPhoto(err) {
+  _finishPhoto(error) {
     const req = this._photoRequest;
     if (!req) return;
     this._photoRequest = null;
-    if (err) req.reject(err); else req.resolve();
+    if (error) return req.reject(error);
+    const { output } = this._photo;
+    const { width, height } = output;
+    const canvas = this.renderer.domElement;
+    const target = this._pathTracer.target;
+    if (this.renderer.getContext().isContextLost() || canvas.width !== width || canvas.height !== height ||
+        target.width !== width || target.height !== height) {
+      req.reject(new Error('Photo buffer changed during rendering'));
+      return;
+    }
+    req.resolve({
+      ...output, denoised: this.denoiseState === 'done',
+      denoiseState: this.denoiseMode === 'ai' ? this.denoiseState : 'off',
+      denoiseError: this.denoiseError
+    });
   }
 
-  /** Call after the photo has been saved to go back to the interactive resolution. */
+  _releasePhoto(keepAspect = false) {
+    if (!this._photo) return;
+    const { size, dpr, aspect, fit } = this._photo;
+    this._photo = null;
+    this.renderer.domElement.style.objectFit = fit;
+    this.renderer.setDrawingBufferSize(size.x, size.y, dpr);
+    if (!keepAspect) this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
+    this._applyProfileSettings(this.profileKey);
+  }
+
+  /** Restore interactive dimensions once the caller has captured the PNG. */
   endPhoto() {
-    if (!this._photoDpr) return;
-    this._photoDpr = null;
-    this._applyProfileSettings(this.profileKey, false);
-    if (this.active) this.notifyResize();
+    if (!this.photoActive) return;
+    this._finishPhoto(new Error('Photo cancelled'));
+    this._releasePhoto();
+    if (this.active) {
+      this._updateCamera();
+      this._restart();
+    }
+  }
+
+  cancelPhoto() {
+    this.endPhoto();
+  }
+
+  _syncScene() {
+    this._syncFixtures();
+    const signature = geometrySignature(this.scene);
+    if (signature === null || signature !== this._sceneSignature) {
+      this._syncLens();
+      this._pathTracer.setScene(this.scene, this._traceCamera);
+      this._sceneSignature = signature;
+    } else {
+      this._updateCamera();
+      this._pathTracer.updateMaterials();
+      this._pathTracer.updateEnvironment();
+      this._pathTracer.updateLights();
+    }
+    this.needsRebuild = this.needsMaterialsUpdate = false;
+    this.needsLightsUpdate = this.needsEnvUpdate = false;
   }
 
   async enable({ sunData, d65Override = false } = {}, onStatus) {
-    this._ensureInitialized();
     if (this.active) return;
-
-    if (onStatus) onStatus('compiling');
-
-    const { sunLight } = this.lightRefs;
+    this._ensureInitialized();
+    const session = ++this._session;
+    const { sunLight, fillLight, rimLight, underCabLights, pendantLights } = this.lightRefs;
+    const lights = [sunLight, fillLight, rimLight, ...(underCabLights || []), ...(pendantLights || [])].filter(Boolean);
     this._savedRaster = {
-      background: this.scene.background,
-      environment: this.scene.environment,
+      background: this.scene.background, environment: this.scene.environment,
       environmentIntensity: this.scene.environmentIntensity ?? 1.0,
-      exposure: this.renderer.toneMappingExposure,
-      pixelRatio: this.renderer.getPixelRatio(),
-      sunColor: sunLight.color.clone(),
-      sunIntensity: sunLight.intensity,
-      sunPos: sunLight.position.clone()
+      exposure: this.renderer.toneMappingExposure, pixelRatio: this.renderer.getPixelRatio(),
+      sunColor: sunLight.color.clone(), sunIntensity: sunLight.intensity, sunPos: sunLight.position.clone(),
+      visibility: new Map(lights.map(light => [light, light.visible]))
     };
 
-    const safeDpr = Math.min(window.devicePixelRatio || 1, this.getMaxDpr());
-    this.renderer.setPixelRatio(safeDpr);
-
-    this._hideRtIncompatibleMeshes();
-
-    if (!this._rtLightsGroup.parent) {
-      this.scene.add(this._rtLightsGroup);
-    }
-
-    this._configureSceneLightingForRT(sunData, d65Override);
-
     this.active = true;
-    this.paused = false;
-    this._resetRateMeter();
-    this._pathTracer.enablePathTracing = true;
-    this._pathTracer.pausePathTracing = false;
-
-    await new Promise(resolve => requestAnimationFrame(resolve));
-
-    this._pathTracer.setScene(this.scene, this.camera);
-    this.needsRebuild = false;
-    this.needsMaterialsUpdate = false;
-    this.needsLightsUpdate = false;
-    this.needsEnvUpdate = false;
-
-    if (onStatus) onStatus('ready');
+    try {
+      onStatus?.('compiling');
+      // Keep the preceding raster frame intact until the first trace draw.
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      if (!this.active || session !== this._session) throw new Error('Path tracing stopped');
+      this._hideRtIncompatibleMeshes();
+      this.scene.add(this._rtLightsGroup);
+      this._configureSceneLightingForRT(sunData, d65Override);
+      this._pathTracer.enablePathTracing = true;
+      this._syncScene();
+      this.notifyResize();
+      onStatus?.('ready');
+    } catch (error) {
+      if (session === this._session) this.disable();
+      throw error;
+    }
   }
 
   disable() {
+    this._session++;
     if (!this.active) return;
-    this._finishPhoto(new Error('Path tracing stopped'));
-    this._photoDpr = null;
-    this._generation++;
     this.active = false;
     this.paused = false;
+    this._finishPhoto(new Error('Path tracing stopped'));
+    this._releasePhoto();
+    this._clearDenoise();
 
     if (this._pathTracer) this._pathTracer.enablePathTracing = false;
-    if (this._rtLightsGroup && this._rtLightsGroup.parent) this.scene.remove(this._rtLightsGroup);
+    this._rtLightsGroup?.removeFromParent();
     this._restoreHiddenMeshes();
-
-    const { sunLight, fillLight, rimLight, underCabLights, pendantLights } = this.lightRefs;
-    if (sunLight) sunLight.visible = true;
-    if (fillLight) fillLight.visible = true;
-    if (rimLight) rimLight.visible = true;
-    (underCabLights || []).forEach(l => { l.visible = true; });
-    (pendantLights || []).forEach(l => { l.visible = true; });
-
+    const { sunLight, pendantLights } = this.lightRefs;
     if (this._savedRaster) {
       const s = this._savedRaster;
       this.scene.background = s.background;
@@ -778,23 +880,39 @@ export class KitchenRayTracer {
       sunLight.color.copy(s.sunColor);
       sunLight.intensity = s.sunIntensity;
       sunLight.position.copy(s.sunPos);
+      for (const [light, visible] of s.visibility) light.visible = visible;
+      for (const light of pendantLights || []) if (!s.visibility.has(light)) light.visible = true;
       this._savedRaster = null;
     }
   }
 
+  dispose() {
+    this.disable();
+    this._hdrEnvTex?.dispose();
+    this._pathTracer?.dispose?.();
+    this._displayQuad?.material.dispose();
+    this._displayQuad?.dispose();
+    this._hdrEnvTex = this._pathTracer = this._displayQuad = this._sceneSignature = this._traceCamera = null;
+    this.initialized = false;
+  }
+
   setProfile(profileKey) {
-    this._applyProfileSettings(profileKey, true);
+    if (this.photoActive) this.cancelPhoto();
+    this._applyProfileSettings(profileKey);
     if (this.active) {
-      const safeDpr = Math.min(window.devicePixelRatio || 1, this.getMaxDpr());
-      this.renderer.setPixelRatio(safeDpr);
-      this._pathTracer.updateCamera();
+      this.needsMaterialsUpdate = true;
+      this.notifyResize();
     }
   }
 
   setDenoiseMode(mode) {
-    this.denoiseMode = mode === 'off' ? 'off' : 'ai';
-    if (this.denoiseMode === 'ai' && this.paused) this._startDenoise();
+    const next = mode === 'off' ? 'off' : 'ai';
+    if (next === this.denoiseMode) return;
+    this.denoiseMode = next;
+    this._clearDenoise();
+    if (this.paused && next === 'ai') this._startDenoise();
     this.redrawDisplayOnly();
+    if (this.paused && next === 'off') this._finishPhoto();
   }
 
   setExposureEv(ev) {
@@ -805,65 +923,61 @@ export class KitchenRayTracer {
   setLampsMode(mode) {
     this.lampsMode = ['auto', 'on', 'off'].includes(mode) ? mode : 'auto';
     if (this.active && this.currentSunData) {
+      if (this.photoActive) this.cancelPhoto();
       this._configureSceneLightingForRT(this.currentSunData, this.currentD65);
       this.needsLightsUpdate = true;
-      this.paused = false;
-      this._resetRateMeter();
-      if (this._pathTracer) this._pathTracer.pausePathTracing = false;
+      this._restart();
     }
   }
 
-  /**
-   * Re-runs the display/denoiser shader on the already-converged target without losing samples!
-   */
   redrawDisplayOnly() {
-    if (this.active && this._pathTracer && this.paused) {
-      this._pathTracer.renderSample();
-    }
+    this.hudDirty = true;
+    if (this.active && this._pathTracer && this.paused) this._pathTracer.renderSample();
   }
 
   syncAmbillySun(sunData, d65Override = false) {
     if (!this.active) return;
+    if (this.photoActive) this.cancelPhoto();
+    const previousEnv = this._hdrEnvTex;
     this._configureSceneLightingForRT(sunData, d65Override);
-    this.needsEnvUpdate = true;
+    if (previousEnv !== this._hdrEnvTex) this.needsEnvUpdate = true;
     this.needsLightsUpdate = true;
-    this.paused = false;
-    this._resetRateMeter();
-    if (this._pathTracer) this._pathTracer.pausePathTracing = false;
+    this._restart();
   }
 
   notifyCameraChanged() {
     if (!this.active || !this._pathTracer) return;
-    if (this.paused) {
-      this.paused = false;
-      this._pathTracer.pausePathTracing = false;
-    }
-    this._resetRateMeter();
-    this._pathTracer.updateCamera();
+    if (this.photoActive) this.cancelPhoto();
+    this._updateCamera();
+    this._restart();
   }
 
   notifyGeometryChanged() {
     if (!this.active) return;
+    if (this.photoActive) this.cancelPhoto();
     this.needsRebuild = true;
-    this.paused = false;
-    this._resetRateMeter();
-    if (this._pathTracer) this._pathTracer.pausePathTracing = false;
+    this._restart();
   }
 
   notifyMaterialsChanged() {
     if (!this.active) return;
+    if (this.photoActive) this.cancelPhoto();
     this.needsMaterialsUpdate = true;
-    this.paused = false;
-    this._resetRateMeter();
-    if (this._pathTracer) this._pathTracer.pausePathTracing = false;
+    this._restart();
   }
 
   notifyResize() {
     if (!this.active || !this._pathTracer) return;
-    this._resetRateMeter();
+    // The display manager has already computed the new viewport aspect.
+    if (this.photoActive) {
+      this._finishPhoto(new Error('Viewport changed'));
+      this._releasePhoto(true);
+    }
     const safeDpr = Math.min(window.devicePixelRatio || 1, this.getMaxDpr());
-    this.renderer.setPixelRatio(safeDpr);
-    this._pathTracer.updateCamera();
+    if (safeDpr !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(safeDpr);
+    this.camera.updateProjectionMatrix();
+    this._updateCamera();
+    this._restart();
   }
 
   get samples() {
@@ -875,13 +989,9 @@ export class KitchenRayTracer {
     this.hudDirty = false;
 
     if (this.needsRebuild) {
-      this.needsRebuild = false;
-      this.needsMaterialsUpdate = false;
-      this.needsLightsUpdate = false;
-      this.needsEnvUpdate = false;
       this._restoreHiddenMeshes();
       this._hideRtIncompatibleMeshes();
-      this._pathTracer.setScene(this.scene, this.camera);
+      this._syncScene();
     } else {
       if (this.needsMaterialsUpdate) {
         this.needsMaterialsUpdate = false;
@@ -893,20 +1003,21 @@ export class KitchenRayTracer {
       }
       if (this.needsLightsUpdate) {
         this.needsLightsUpdate = false;
+        this._syncFixtures();
         this._pathTracer.updateLights();
       }
     }
 
-    if (!this.paused && this._pathTracer.samples >= this.targetSamples) {
+    // Consume a pending reset *before* inspecting the counter. Otherwise a
+    // converged image can pause the replacement frame after a size change.
+    this._pathTracer.renderSample();
+    const curSamples = this.samples;
+    if (!this.paused && !this._pathTracer.isCompiling && curSamples >= this.targetSamples) {
       this.paused = true;
       this._pathTracer.pausePathTracing = true;
       if (this.denoiseMode === 'ai') this._startDenoise();
-      else this._finishPhoto(null);
+      else this._finishPhoto();
     }
-
-    this._pathTracer.renderSample();
-
-    const curSamples = Math.floor(this._pathTracer.samples);
     const elapsedSec = (performance.now() - this._rateStartTs) / 1000;
     if (!this.paused && elapsedSec > 0.35 && curSamples > this._rateStartSamples) {
       this.samplesPerSec = Math.round(((curSamples - this._rateStartSamples) / elapsedSec) * 10) / 10;
