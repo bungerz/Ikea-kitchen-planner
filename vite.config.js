@@ -19,6 +19,7 @@ export default defineConfig({
           if (id.includes('node_modules/n8ao')) {
             return 'postfx';
           }
+          if (id.includes('three/examples/jsm/loaders/GLTFLoader')) return 'gltf-loader';
           if (id.includes('node_modules/three')) {
             return 'three';
           }

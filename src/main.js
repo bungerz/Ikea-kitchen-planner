@@ -1,51 +1,34 @@
 import './styles/main.css';
+import { bindCatalogue } from './features/catalogue.js';
+import { createRenderer } from './render/renderer.js';
+import { buildScene } from './scene/buildScene.js';
+import { createDisplayManager } from './render/displayManager.js';
+import { loadAiConfig, saveAiConfig } from './ai/config.js';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
-import { DOORS, DULUX_PAINTS } from './catalogs/materials.js';
+import { DULUX_PAINTS } from './catalogs/materials.js';
 import {
   ROOMS,
   OVERVIEW_CAMERAS,
   IKEA_BEDS,
   IKEA_SOFAS,
   MOBILIFIVER_TABLES,
-  QUICK_ADD_ITEMS
 } from './catalogs/furniture.js';
-import { buildApartmentShell } from './builders/apartment.js';
-import { KitchenBuilder } from './builders/kitchen.js';
 import { buildFurnitureItemMesh, buildLightFixtures } from './builders/furniture3d.js';
 import { parseGlbFile, hydrateGlbCache } from './builders/richComponent3d.js';
-import { ArchitecturalOverlays } from './builders/overlays.js';
 import { FurnitureManipulator } from './interaction/manipulator.js';
 import { CameraModeController } from './interaction/cameraModes.js';
 import { TapeMeasureTool } from './interaction/tapeMeasure.js';
-import {
-  interpretPromptAsync,
-  applyLocalEditPatch,
-  loadAiConfig,
-  saveAiConfig
-} from './promptStudio.js';
 import {
   computeAmbillySun,
   formatHour,
   compassLabel
 } from './environment/ambillySun.js';
-import { buildCassiopeeEnvironment } from './environment/cassiopeeBuilding.js';
 import { DynamicSkyIBL } from './core/ibl.js';
-import { RealtimePostPipeline } from './core/postprocessing.js';
 import { clearGroupAndDispose, disposeObject3D } from './core/dispose.js';
 import { TOOL_MODES } from './core/toolModes.js';
-import {
-  STORAGE_KEY,
-  createDefaultState,
-  loadSavedState,
-  saveState,
-  mergeAndValidateState,
-  serializeDesignPayload,
-  loadScenarios,
-  saveScenarioSlot,
-  createUndoManager
-} from './core/state.js';
+import { createDefaultState, createDesignStore } from './core/state.js';
+import { bindProjectFiles, showSaveWarning } from './ui/projectFiles.js';
 import {
   renderAllPanels,
   renderTheme,
@@ -54,12 +37,9 @@ import {
   renderScenarioButtons,
   renderLeftRailAndDrawer,
   renderModeDockAndSubbar,
-  renderTableSection,
   renderBedSection,
-  renderSofaSection,
   renderQuickAddGrid,
   renderPaintPanel,
-  renderKitchenPanel,
   renderLightsPanel,
   renderPromptPanel,
   getAddTargetRoom
@@ -70,8 +50,10 @@ import { renderContextualInspector } from './ui/inspector.js';
 /* =========================================================================
  * 1. STATE, SELECTION, UNDO & ON-DEMAND RENDERING ENGINE
  * ========================================================================= */
-let state = loadSavedState();
-const undoMgr = createUndoManager(40);
+const store = createDesignStore({ onError: () => queueMicrotask(showSaveWarning) });
+const { state } = store;
+let display, exteriorLoad, tracePending = false;
+let hydrationId = 0;
 
 let renderer, scene, camera, controls;
 let postPipeline, skyIBL, camModes, tapeMeasure, overlays;
@@ -143,6 +125,7 @@ function setSelection(sel, clearance = null) {
 
 function setToolMode(mode, { silent = false } = {}) {
   if (!TOOL_MODES[mode]) return;
+  if (mode !== 'studio' && rtActive) void toggleRayTracing();
   state.toolMode = mode;
 
   if (camModes) camModes.setToolMode(mode);
@@ -221,83 +204,15 @@ function refreshOverlaysAndDiagnostics() {
  * ========================================================================= */
 function initThree() {
   const host = document.getElementById('canvas-host');
-  renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    powerPreference: 'high-performance',
-    preserveDrawingBuffer: true
-  });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.02;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  host.appendChild(renderer.domElement);
-
-  scene = new THREE.Scene();
-  scene.background = new THREE.Color('#E6E2DA');
-
-  skyIBL = new DynamicSkyIBL(renderer);
-
-  camera = new THREE.PerspectiveCamera(42, 1, 0.1, 560);
-  camera.position.set(...OVERVIEW_CAMERAS.cutaway.pos);
-
-  controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.08;
-  controls.maxPolarAngle = Math.PI * 0.56;
-  controls.minDistance = 0.85;
-  controls.maxDistance = 72;
-  controls.target.set(...OVERVIEW_CAMERAS.cutaway.target);
-  controls.update();
+  ({ renderer, scene, camera, controls, skyIBL, postPipeline } = createRenderer(host));
+  ({ hemiLight, fillLight, sunLight, apartmentShell, kitchenBuilder, movableGroup, fixturesGroup, overlays } =
+    buildScene(scene, state.kitchen));
 
   controls.addEventListener('start', () => { camTween = null; requestRender(); });
   controls.addEventListener('change', () => {
     requestRender();
     if (rtActive && rayTracer) rayTracer.notifyCameraChanged();
   });
-
-  // Base Architectural Lighting with apartment-fitted shadow frustum & normalBias
-  hemiLight = new THREE.HemisphereLight(0xFFFDF8, 0xCCC5BA, 0.68);
-  scene.add(hemiLight);
-
-  sunLight = new THREE.DirectionalLight(0xFFF3E2, 2.0);
-  sunLight.position.set(-4.5, 11.5, 13.5);
-  sunLight.target.position.set(5.6, 0.6, 5.6);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 42;
-  sunLight.shadow.camera.left = -8.2;
-  sunLight.shadow.camera.right = 8.2;
-  sunLight.shadow.camera.top = 8.2;
-  sunLight.shadow.camera.bottom = -8.2;
-  sunLight.shadow.bias = -0.0003;
-  sunLight.shadow.normalBias = 0.022;
-  scene.add(sunLight, sunLight.target);
-
-  fillLight = new THREE.DirectionalLight(0xE8F0FA, 0.42);
-  fillLight.position.set(14, 7, -4);
-  scene.add(fillLight);
-
-  // Build 4th-Floor Context + Architectural Shell + Exact IKEA METOD Kitchen
-  cassiopeeEnv = buildCassiopeeEnvironment(scene);
-  apartmentShell = buildApartmentShell(scene);
-  kitchenBuilder = new KitchenBuilder(scene);
-  kitchenBuilder.applyAll(state.kitchen);
-
-  movableGroup = new THREE.Group();
-  movableGroup.name = 'movable-furniture';
-  scene.add(movableGroup);
-
-  fixturesGroup = new THREE.Group();
-  fixturesGroup.name = 'tma-light-fixtures';
-  scene.add(fixturesGroup);
-
-  overlays = new ArchitecturalOverlays(scene);
-
-  // Post-processing (N8AO Contact AO + subtle emissive Bloom + SMAA + AgX OutputPass)
-  postPipeline = new RealtimePostPipeline(renderer, scene, camera);
-  postPipeline.setQuality(state.postFxQuality || 'high');
 
   // Multi-mode Camera Controller (3D Orbit / True 2D Ortho Plan / 1.65m Walk)
   camModes = new CameraModeController({
@@ -386,8 +301,7 @@ function initThree() {
       renderPaintPanel(state);
       renderTopBar(state);
       if (state.openDrawer === 'budget') renderBudgetPanel(state, lastDiagnostics);
-      undoMgr.snapshot(state);
-      saveState(state);
+      store.commit('Peinture');
       notifyRayTracerMaterialChange();
       const pDef = DULUX_PAINTS.find(p => p.id === state.activeBrushPaintId);
       const rm = ROOMS.find(r => r.id === roomId);
@@ -405,8 +319,7 @@ function initThree() {
       requestRender();
     },
     onTransformEnd: () => {
-      undoMgr.snapshot(state);
-      saveState(state);
+      store.commit('Déplacement');
       refreshOverlaysAndDiagnostics();
       notifyRayTracerGeometryChange();
     },
@@ -424,22 +337,30 @@ function initThree() {
   applyAmbillySun();
   refreshOverlaysAndDiagnostics();
 
-  // Responsive ResizeObserver
-  const syncSize = () => {
-    const vp = document.getElementById('viewport');
-    const w = Math.max(100, vp.clientWidth);
-    const h = Math.max(100, vp.clientHeight);
-    const maxDpr = (rtActive && rayTracer) ? rayTracer.getMaxDpr() : 2;
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(w, h, false);
-    camModes.setAspect(w, h);
-    postPipeline.setSize(w, h, dpr);
-    if (rtActive && rayTracer) rayTracer.notifyResize();
-    requestRender();
-  };
-  new ResizeObserver(syncSize).observe(document.getElementById('viewport'));
-  syncSize();
+  display = createDisplayManager({
+    renderer, viewport: document.getElementById('viewport'), postPipeline, sunLight,
+    setAspect: (w, h) => camModes.setAspect(w, h),
+    getTracer: () => rayTracer?.active ? rayTracer : null,
+    requestRender, tier: state.qualityTier, effects: state.postFxQuality,
+    onLost() {
+      rtActive = false;
+      perfHud?.traceStopped();
+      document.getElementById('rt-hud').classList.add('hidden');
+      renderModeDockAndSubbar(state, getDockExtra());
+      const previous = rayTracer;
+      rayTracer = null;
+      try { previous?.dispose?.(); } catch { /* Context is unavailable. */ }
+      showToast('WebGL interrompu · WebGL interrupted');
+    },
+    onRestored() {
+      skyIBL.dispose();
+      skyIBL = new DynamicSkyIBL(renderer);
+      applyAmbillySun();
+      requestRender();
+      showToast('Vue restaurée · View restored');
+    }
+  });
+
 }
 
 function rebuildAllMovables() {
@@ -473,6 +394,7 @@ function rebuildSingleMovable(uid) {
 
 function rebuildLights() {
   dynamicFixtureLights = buildLightFixtures(fixturesGroup, state.roomFixtures, state.lightingMode);
+  if (rayTracer) Object.assign(rayTracer.lightRefs, { pendantLights: dynamicFixtureLights, roomFixtures: state.roomFixtures });
   requestRender();
 }
 
@@ -499,10 +421,28 @@ function applyAllRoomPaints() {
   requestRender();
 }
 
+// An import already in flight is shared across switches. Read the current
+// state when it resolves so an older scenario cannot re-enable the exterior.
+function loadExterior() {
+  if (!state.showBuilding || cassiopeeEnv) return Promise.resolve();
+  return exteriorLoad ??= import('./environment/cassiopeeBuilding.js').then(({ buildCassiopeeEnvironment }) => {
+    if (!state.showBuilding) return;
+    cassiopeeEnv = buildCassiopeeEnvironment(scene);
+    cassiopeeEnv.setUpperFloorsVisible(state.showCeilings);
+    cassiopeeEnv.updateSky(computeAmbillySun(state.sunSeason, state.sunHour));
+    apartmentShell.studioGroundPlane.visible = false;
+    notifyRayTracerGeometryChange();
+    requestRender();
+  }).catch(() => {
+    showToast('Extérieur indisponible · Exterior unavailable');
+  }).finally(() => { exteriorLoad = null; });
+}
+
 function setBuildingContextVisible(visible) {
   state.showBuilding = Boolean(visible);
   if (cassiopeeEnv) cassiopeeEnv.setVisible(state.showBuilding);
-  if (apartmentShell?.studioGroundPlane) apartmentShell.studioGroundPlane.visible = !state.showBuilding;
+  apartmentShell.studioGroundPlane.visible = !state.showBuilding || !cassiopeeEnv;
+  if (display && state.showBuilding) void loadExterior();
   const lbl = document.getElementById('lbl-building');
   if (lbl) lbl.textContent = state.showBuilding ? 'ON' : 'Plinth';
   notifyRayTracerGeometryChange();
@@ -559,7 +499,7 @@ function applyAmbillySun() {
   }
 
   // Update dynamic sky-synced IBL reflections (when not in RT mode)
-  if (!rtActive && skyIBL) {
+  if (!rtActive && skyIBL && !display?.lost) {
     scene.environment = skyIBL.update(sunData, state.d65Override);
   }
 
@@ -650,39 +590,47 @@ function flyToCustomCamera(pos, target, ceilings = true) {
 /* =========================================================================
  * 3. UNDO / REDO / SCENARIOS / FULL STATE APPLY
  * ========================================================================= */
-function applyFullDesignPayload(parsed) {
-  state.roomPaints = parsed.roomPaints || state.roomPaints;
-  state.roomFixtures = parsed.roomFixtures || state.roomFixtures;
-  state.kitchen = parsed.kitchen || state.kitchen;
-  state.items = parsed.items || state.items;
-  if (Array.isArray(parsed.customLibrary)) state.customLibrary = parsed.customLibrary;
-  if (typeof parsed.sunSeason === 'string') state.sunSeason = parsed.sunSeason;
-  if (typeof parsed.sunHour === 'number') state.sunHour = parsed.sunHour;
-  if (parsed.theme === 'light' || parsed.theme === 'dark') state.theme = parsed.theme;
-
+function refreshDesign() {
+  manipulator.select(null, { silent: true });
+  setSelection(null);
+  display.setTier(state.qualityTier);
+  const tier = document.querySelector('#quality-select');
+  if (tier) tier.value = state.qualityTier;
+  setBuildingContextVisible(state.showBuilding);
+  setCurtainsVisible(state.showCurtains);
   rebuildAllMovables();
   applyAllRoomPaints();
   kitchenBuilder.applyAll(state.kitchen);
   rebuildLights();
   applyAmbillySun();
   refreshOverlaysAndDiagnostics();
-  saveState(state);
   renderAllPanels(state, lastDiagnostics, getDockExtra());
   refreshInspector();
   notifyRayTracerGeometryChange();
+  void hydrateAssets();
+}
+
+async function hydrateAssets() {
+  const request = ++hydrationId;
+  const items = state.items;
+  const loaded = await hydrateGlbCache(items, missing => {
+    if (request === hydrationId && missing.length) showToast('GLB manquant · Missing GLB (' + missing.length + ')');
+  });
+  if (request !== hydrationId || items !== state.items || !loaded) return;
+  rebuildAllMovables();
+  notifyRayTracerGeometryChange();
+  requestRender();
 }
 
 function undo() {
-  const prev = undoMgr.undo();
-  if (!prev) { showToast('Nothing to undo'); return; }
-  applyFullDesignPayload(prev);
+  if (!store.undo()) return showToast('Nothing to undo');
+  refreshDesign();
   showToast('Undone');
 }
 
 function redo() {
-  const next = undoMgr.redo();
-  if (!next) { showToast('Nothing to redo'); return; }
-  applyFullDesignPayload(next);
+  if (!store.redo()) return showToast('Nothing to redo');
+  refreshDesign();
   showToast('Redone');
 }
 
@@ -699,16 +647,18 @@ function notifyRayTracerMaterialChange() {
 
 async function renderAndSavePhoto() {
   if (!rtActive || !rayTracer) return saveViewportPng();
+  const tracer = rayTracer;
   const btn = document.getElementById('btn-rt-photo');
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Rendering photo…'; }
   showToast('Rendering high-res photo… keep the camera still');
   try {
-    await rayTracer.renderPhoto();
+    await tracer.renderPhoto();
     saveViewportPng();
   } catch (err) {
     showToast(`Photo cancelled: ${err?.message || err}`);
   } finally {
-    rayTracer.endPhoto();
+    tracer.endPhoto();
+    display.sync();
     if (btn) { btn.disabled = false; btn.textContent = '📸 Render & Save Photo'; }
     requestRender();
   }
@@ -726,6 +676,7 @@ async function toggleRayTracing() {
   const hud = document.getElementById('rt-hud');
   const launchBtn = document.getElementById('sub-launch-rt');
 
+  if (tracePending || display.lost) return;
   if (rtActive && rayTracer) {
     rayTracer.disable();
     perfHud?.traceStopped();
@@ -733,7 +684,8 @@ async function toggleRayTracing() {
     hud.classList.add('hidden');
     renderModeDockAndSubbar(state, getDockExtra());
     applyAmbillySun();
-    showToast('Returned to 60fps Realtime PBR + N8AO');
+    display.sync();
+    showToast('Realtime');
     return;
   }
 
@@ -743,7 +695,9 @@ async function toggleRayTracing() {
   perfHud?.traceRequested();
 
   try {
-    const mod = await import('./raytracer.js');
+    tracePending = true;
+    const [mod] = await Promise.all([import('./raytracer.js'), loadExterior()]);
+    if (display.lost || state.toolMode !== 'studio') return;
     if (!rayTracer) {
       rayTracer = new mod.KitchenRayTracer({
         renderer,
@@ -755,12 +709,12 @@ async function toggleRayTracing() {
           fillLight,
           rimLight: hemiLight,
           underCabLights: [],
-          pendantLights: dynamicFixtureLights
+          roomFixtures: state.roomFixtures, pendantLights: dynamicFixtureLights
         },
         constants: { WALL_CAB_BOT: 1.48, BACK_WALL_Z: 3.13, LEFT_WALL_X: 0.26, CEILING_Y: 2.50 }
       });
       document.getElementById('sidebar-rt-gpu').textContent = rayTracer.gpuLabel;
-      window.__rt = rayTracer;
+      if (display.preferredTraceProfile === 'fast') rayTracer.setProfile('fast');
     }
 
     rayTracer.lightRefs.pendantLights = dynamicFixtureLights;
@@ -769,7 +723,12 @@ async function toggleRayTracing() {
 
     const sunData = computeAmbillySun(state.sunSeason, state.sunHour);
     await rayTracer.enable({ sunData, d65Override: state.d65Override }, () => {});
+    if (!rayTracer || display.lost || state.toolMode !== 'studio') {
+      rayTracer?.disable();
+      return;
+    }
     rtActive = true;
+    display.sync();
     hud.classList.remove('hidden');
     renderModeDockAndSubbar(state, getDockExtra());
     updateRtHudControls();
@@ -777,9 +736,19 @@ async function toggleRayTracing() {
     showToast(`Photo Path Tracing active (${rayTracer.gpuLabel} · ${rayTracer.profileKey.toUpperCase()})`);
   } catch (err) {
     perfHud?.traceStopped();
-    console.error('Ray tracing init error:', err);
+    try { rayTracer?.dispose?.(); } catch {}
+    rayTracer = null;
+    rtActive = false;
+    applyAmbillySun();
+    display.sync();
     renderModeDockAndSubbar(state, getDockExtra());
     showToast(`Ray tracing failed: ${err?.message || err}`);
+  } finally {
+    tracePending = false;
+    if (!rtActive) {
+      perfHud?.traceStopped();
+      renderModeDockAndSubbar(state, getDockExtra());
+    }
   }
 }
 
@@ -822,8 +791,7 @@ function rotateSelected(rad) {
     manipulator.updateSelectionVisual();
     updateInspectorClearanceText(manipulator.computeClearance(item, mesh));
   }
-  undoMgr.snapshot(state);
-  saveState(state);
+  store.commit('Rotation');
   refreshOverlaysAndDiagnostics();
   notifyRayTracerGeometryChange();
 }
@@ -838,8 +806,7 @@ function duplicateSelected() {
   state.items.push(clone);
   rebuildSingleMovable(clone.uid);
   manipulator.select(clone.uid);
-  undoMgr.snapshot(state);
-  saveState(state);
+  store.commit('Copie');
   notifyRayTracerGeometryChange();
   showToast(`Duplicated ${item.label}`);
 }
@@ -853,8 +820,7 @@ function deleteSelected() {
     manipulator.select(null);
     setSelection(null);
     rebuildAllMovables();
-    undoMgr.snapshot(state);
-    saveState(state);
+    store.commit('Suppression');
     refreshOverlaysAndDiagnostics();
     renderAllPanels(state, lastDiagnostics, getDockExtra());
     notifyRayTracerGeometryChange();
@@ -913,6 +879,7 @@ async function executePrompt(text) {
   const submitBtn = document.getElementById('btn-prompt-submit');
   const fb = document.getElementById('prompt-feedback');
   const selectedItem = state.items.find(i => i.uid === manipulator?.selectedUid) || null;
+  const { interpretPromptAsync, applyLocalEditPatch } = await import('./promptStudio.js');
   const aiConfig = loadAiConfig();
 
   if (submitBtn) {
@@ -1016,153 +983,14 @@ async function executePrompt(text) {
     notifyRayTracerGeometryChange();
   }
 
-  undoMgr.snapshot(state);
-  saveState(state);
+  store.commit('Création');
   renderAllPanels(state, lastDiagnostics, getDockExtra());
   refreshInspector();
   showToast(res.message);
 }
 
 /* =========================================================================
- * 6. SHARED MATERIAL / FURNITURE MUTATION HELPERS (DRAWER + INSPECTOR)
- * ========================================================================= */
-function applyKitchenAction(target) {
-  const dBtn = target.closest('[data-door-id]');
-  if (dBtn) {
-    state.kitchen.doorId = dBtn.dataset.doorId;
-    kitchenBuilder.applyDoor(state.kitchen.doorId);
-    renderKitchenPanel(state);
-    refreshInspector();
-    renderTopBar(state);
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange(); requestRender();
-    return true;
-  }
-  const cBtn = target.closest('[data-ct-id]');
-  if (cBtn) {
-    state.kitchen.countertopId = cBtn.dataset.ctId;
-    kitchenBuilder.applyCountertop(state.kitchen.countertopId);
-    renderKitchenPanel(state);
-    refreshInspector();
-    renderTopBar(state);
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange(); requestRender();
-    return true;
-  }
-  const clH = target.closest('[data-cl-h]');
-  if (clH) {
-    state.kitchen.claustraHeight = clH.dataset.clH;
-    kitchenBuilder.applyClaustra(state.kitchen.claustraHeight, state.kitchen.claustraFinish);
-    renderKitchenPanel(state);
-    refreshInspector();
-    renderTopBar(state);
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange(); requestRender();
-    return true;
-  }
-  const clF = target.closest('[data-cl-f]');
-  if (clF) {
-    state.kitchen.claustraFinish = clF.dataset.clF;
-    kitchenBuilder.applyClaustra(state.kitchen.claustraHeight, state.kitchen.claustraFinish);
-    renderKitchenPanel(state);
-    refreshInspector();
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange(); requestRender();
-    return true;
-  }
-  const bs = target.closest('[data-bs]');
-  if (bs) {
-    state.kitchen.backsplash = bs.dataset.bs;
-    kitchenBuilder.applyBacksplash(state.kitchen.backsplash);
-    renderKitchenPanel(state);
-    refreshInspector();
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange(); requestRender();
-    return true;
-  }
-  const hw = target.closest('[data-hw]');
-  if (hw) {
-    state.kitchen.hardware = hw.dataset.hw;
-    kitchenBuilder.applyHardware(state.kitchen.hardware);
-    renderKitchenPanel(state);
-    refreshInspector();
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange(); requestRender();
-    return true;
-  }
-  return false;
-}
-
-function applySofaOrTableAction(target) {
-  const extBtn = target.closest('[data-ext]');
-  if (extBtn) {
-    const tb = state.items.find(i => i.kind === 'diningTable');
-    if (!tb) return true;
-    tb.extensionStep = Number(extBtn.dataset.ext);
-    rebuildSingleMovable(tb.uid);
-    renderTableSection(state);
-    refreshInspector();
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange();
-    return true;
-  }
-  const tbFin = target.closest('[data-tb-fin]');
-  if (tbFin) {
-    const tb = state.items.find(i => i.kind === 'diningTable');
-    if (!tb) return true;
-    tb.finish = tbFin.dataset.tbFin;
-    rebuildSingleMovable(tb.uid);
-    renderTableSection(state);
-    refreshInspector();
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange();
-    return true;
-  }
-  const tbModel = target.closest('[data-tb-model]');
-  if (tbModel) {
-    const tb = state.items.find(i => i.kind === 'diningTable');
-    if (!tb) return true;
-    tb.modelId = tbModel.dataset.tbModel;
-    rebuildSingleMovable(tb.uid);
-    renderTableSection(state);
-    refreshInspector();
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange();
-    return true;
-  }
-  const chaiseBtn = target.closest('[data-chaise]');
-  if (chaiseBtn) {
-    const sofa = state.items.find(i => i.kind === 'sofa');
-    if (!sofa) return true;
-    sofa.chaise = chaiseBtn.dataset.chaise;
-    rebuildSingleMovable(sofa.uid);
-    renderSofaSection(state);
-    refreshInspector();
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange();
-    return true;
-  }
-  const sofaFab = target.closest('[data-sofa-fab]');
-  if (sofaFab) {
-    const sofa = state.items.find(i => i.kind === 'sofa');
-    if (!sofa) return true;
-    sofa.fabric = sofaFab.dataset.sofaFab;
-    rebuildSingleMovable(sofa.uid);
-    renderSofaSection(state);
-    refreshInspector();
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange();
-    return true;
-  }
-  const sofaModel = target.closest('[data-sofa-model]');
-  if (sofaModel) {
-    const sofa = state.items.find(i => i.kind === 'sofa');
-    if (!sofa) return true;
-    const def = IKEA_SOFAS.find(s => s.id === sofaModel.dataset.sofaModel);
-    if (!def) return true;
-    sofa.modelId = def.id;
-    if (!def.supportsChaise) sofa.chaise = 'none';
-    rebuildSingleMovable(sofa.uid);
-    renderSofaSection(state);
-    refreshInspector();
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange();
-    showToast(`Living Sofa → IKEA ${def.name}`);
-    return true;
-  }
-  return false;
-}
-
-/* =========================================================================
- * 7. EVENT BINDING
+ * WORKSPACE EVENTS
  * ========================================================================= */
 function bindEvents() {
   // ---- TOP HEADER BAR ----
@@ -1187,31 +1015,35 @@ function bindEvents() {
   document.getElementById('btn-undo').addEventListener('click', undo);
   document.getElementById('btn-redo').addEventListener('click', redo);
 
-  document.querySelectorAll('.scenario-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const slot = btn.dataset.scenario;
-      const all = loadScenarios();
-      if (all[slot]?.payload && slot !== state.activeScenario) {
-        state.activeScenario = slot;
-        applyFullDesignPayload(mergeAndValidateState(all[slot].payload));
-        undoMgr.snapshot(state);
-        renderScenarioButtons(state);
-        showToast(`Loaded Scenario ${slot}`);
-      } else {
-        state.activeScenario = slot;
-        saveScenarioSlot(slot, state);
-        renderScenarioButtons(state);
-        showToast(`Saved current design to Scenario ${slot}`);
-      }
+  bindProjectFiles({ store, refreshDesign, renderScenarioButtons, showToast, resetTools() {
+    setToolMode('navigate', { silent: true });
+    camModes.setMode('orbit');
+    flyToView('cutaway');
+  } });
+  let tierControl = document.querySelector('#quality-select');
+  if (!tierControl) {
+    tierControl = document.createElement('select');
+    tierControl.id = 'quality-select';
+    tierControl.setAttribute('aria-label', 'Qualité · Quality');
+    for (const tier of ['auto', 'ultra', 'high', 'mobile', 'battery']) tierControl.add(new Option(tier.toUpperCase(), tier));
+    document.getElementById('btn-postfx').after(tierControl);
+  }
+  {
+    tierControl.value = state.qualityTier;
+    tierControl.addEventListener('change', () => {
+      state.qualityTier = tierControl.value;
+      display.setTier(state.qualityTier);
+      store.save();
+      showToast(display.tier.toUpperCase());
     });
-  });
+  }
 
   document.getElementById('top-budget-pill').addEventListener('click', () => openDrawer('budget'));
 
   document.getElementById('btn-theme').addEventListener('click', () => {
     state.theme = state.theme === 'dark' ? 'light' : 'dark';
     renderTheme(state);
-    saveState(state);
+    store.save();
     showToast(state.theme === 'dark' ? '🌙 Dark ArchViz Obsidian Studio' : '☀️ Warm Alabaster Light Studio');
   });
 
@@ -1230,12 +1062,12 @@ function bindEvents() {
   document.getElementById('btn-roof').addEventListener('click', () => setCeilingsVisible(!state.showCeilings));
   document.getElementById('btn-building').addEventListener('click', () => {
     setBuildingContextVisible(!state.showBuilding);
-    saveState(state);
+    store.save();
     showToast(state.showBuilding ? '4th Floor (R+4) Ambilly view ON' : 'Studio Plinth mode');
   });
   document.getElementById('btn-curtains').addEventListener('click', () => {
     setCurtainsVisible(!state.showCurtains);
-    saveState(state);
+    store.save();
   });
   document.getElementById('btn-autowalls').addEventListener('click', () => {
     state.autoHideWalls = !state.autoHideWalls;
@@ -1266,7 +1098,7 @@ function bindEvents() {
     const order = ['high', 'fast', 'off'];
     const next = order[(order.indexOf(state.postFxQuality) + 1) % order.length];
     state.postFxQuality = next;
-    postPipeline.setQuality(next);
+    display.setEffects(next);
     document.getElementById('lbl-postfx').textContent = next.toUpperCase();
     requestRender();
     showToast(`Realtime AO & Bloom FX: ${next.toUpperCase()}`);
@@ -1325,135 +1157,7 @@ function bindEvents() {
       state.d65Override = false;
       state.sunHour = parseFloat(e.target.value);
       applyAmbillySun();
-      saveState(state);
-    }
-  });
-
-  // ---- RIGHT FLOATING CONTEXTUAL INSPECTOR ----
-  document.getElementById('btn-close-inspector').addEventListener('click', () => {
-    manipulator.select(null);
-    setSelection(null);
-  });
-
-  const inspBody = document.getElementById('insp-body');
-  inspBody.addEventListener('click', (e) => {
-    if (e.target.closest('#insp-move-btn')) {
-      const next = state.toolMode === 'arrange' ? 'navigate' : 'arrange';
-      setToolMode(next);
-      return;
-    }
-    const rotBtn = e.target.closest('[data-insp-rot]');
-    if (rotBtn) {
-      const deg = Number(rotBtn.dataset.inspRot);
-      rotateSelected(deg === 15 ? Math.PI / 12 : Math.PI / 2);
-      return;
-    }
-    const actBtn = e.target.closest('[data-insp-action]');
-    if (actBtn) {
-      if (actBtn.dataset.inspAction === 'dup') duplicateSelected();
-      else if (actBtn.dataset.inspAction === 'del') deleteSelected();
-      return;
-    }
-    const openDrBtn = e.target.closest('[data-open-drawer]');
-    if (openDrBtn) {
-      state.openDrawer = openDrBtn.dataset.openDrawer;
-      renderLeftRailAndDrawer(state);
-      return;
-    }
-
-    // Wall Inspector paint & coverage controls
-    const inspCov = e.target.closest('[data-insp-cov]');
-    if (inspCov) {
-      const rid = inspCov.dataset.inspRoom;
-      if (state.roomPaints[rid]) {
-        state.roomPaints[rid].coverage = inspCov.dataset.inspCov;
-        state.activeBrushCoverage = inspCov.dataset.inspCov;
-        applyAllRoomPaints();
-        renderPaintPanel(state);
-        refreshInspector();
-        renderTopBar(state);
-        undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange();
-      }
-      return;
-    }
-    const inspPaint = e.target.closest('[data-insp-paint]');
-    if (inspPaint) {
-      const rid = inspPaint.dataset.inspRoom;
-      const pid = inspPaint.dataset.inspPaint;
-      if (state.roomPaints[rid]) {
-        state.roomPaints[rid].paintId = pid;
-        state.activeBrushPaintId = pid;
-        applyAllRoomPaints();
-        renderPaintPanel(state);
-        refreshInspector();
-        renderTopBar(state);
-        undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange();
-      }
-      return;
-    }
-
-    // Bed Inspector controls
-    const inspBedFin = e.target.closest('[data-insp-bed-fin]');
-    if (inspBedFin) {
-      const bed = state.items.find(i => i.uid === inspBedFin.dataset.inspUid);
-      if (bed) {
-        bed.finish = inspBedFin.dataset.inspBedFin;
-        rebuildSingleMovable(bed.uid);
-        renderBedSection(state);
-        refreshInspector();
-        undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange();
-      }
-      return;
-    }
-    const inspBedModel = e.target.closest('[data-insp-bed-model]');
-    if (inspBedModel) {
-      const bed = state.items.find(i => i.uid === inspBedModel.dataset.inspUid);
-      const def = IKEA_BEDS.find(b => b.id === inspBedModel.dataset.inspBedModel);
-      if (bed && def) {
-        bed.modelId = def.id;
-        bed.finish = def.defaultFinish;
-        rebuildSingleMovable(bed.uid);
-        renderBedSection(state);
-        refreshInspector();
-        undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange();
-      }
-      return;
-    }
-
-    // Kitchen / Sofa / Dining Table shared actions inside Inspector
-    if (applyKitchenAction(e.target)) return;
-    if (applySofaOrTableAction(e.target)) return;
-  });
-
-  inspBody.addEventListener('input', (e) => {
-    if (e.target.id === 'insp-y-slider') {
-      const item = state.items.find(i => i.uid === manipulator.selectedUid);
-      if (!item) return;
-      const cm = parseInt(e.target.value, 10) || 0;
-      item.y = cm / 100;
-      const valEl = document.getElementById('insp-y-val');
-      if (valEl) valEl.textContent = `${cm}cm`;
-      const mesh = movableGroup.children.find(m => m.userData.uid === item.uid);
-      if (mesh) mesh.position.y = item.y;
-      requestRender();
-      notifyRayTracerGeometryChange();
-    }
-  });
-  inspBody.addEventListener('change', (e) => {
-    if (e.target.id === 'insp-y-slider') {
-      undoMgr.snapshot(state);
-      saveState(state);
-    }
-  });
-  inspBody.addEventListener('submit', (e) => {
-    if (e.target.id === 'insp-refine-form') {
-      e.preventDefault();
-      const inp = document.getElementById('insp-refine-input');
-      const val = inp?.value?.trim();
-      if (val) {
-        inp.value = '';
-        executePrompt(val);
-      }
+      store.save();
     }
   });
 
@@ -1489,186 +1193,11 @@ function bindEvents() {
     requestRender();
   });
 
-  // ---- DRAWER 1: CATALOG (FURNITURE) ----
-  document.getElementById('btn-focus-table').addEventListener('click', () => {
-    const tb = state.items.find(i => i.kind === 'diningTable');
-    state.activeView = 'sejour';
-    renderTopBar(state);
-    if (tb) {
-      manipulator.select(tb.uid);
-      flyToCustomCamera([0.45, 2.25, 8.40], [tb.x + 0.15, 0.72, tb.z - 0.15], true);
-    } else flyToView('sejour');
-  });
-  document.getElementById('btn-focus-sofa').addEventListener('click', () => {
-    const sf = state.items.find(i => i.kind === 'sofa');
-    state.activeView = 'sejour';
-    renderTopBar(state);
-    if (sf) {
-      manipulator.select(sf.uid);
-      flyToCustomCamera([2.15, 1.95, 8.42], [sf.x + 0.85, 0.72, sf.z - 0.10], true);
-    } else flyToView('sejour');
-  });
-
-  document.getElementById('panel-catalog').addEventListener('click', (e) => {
-    if (applySofaOrTableAction(e.target)) return;
-
-    const bedRoomBtn = e.target.closest('[data-bed-room]');
-    if (bedRoomBtn) {
-      state.activeBedRoom = bedRoomBtn.dataset.bedRoom;
-      renderBedSection(state);
-      flyToView(state.activeBedRoom);
-      return;
-    }
-    const bedFinBtn = e.target.closest('[data-bed-fin]');
-    if (bedFinBtn) {
-      const bed = state.items.find(i => i.kind === 'bed' && i.room === state.activeBedRoom);
-      if (!bed) return;
-      bed.finish = bedFinBtn.dataset.bedFin;
-      rebuildSingleMovable(bed.uid);
-      renderBedSection(state);
-      refreshInspector();
-      undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange();
-      return;
-    }
-    const bedModelBtn = e.target.closest('[data-bed-model]');
-    if (bedModelBtn) {
-      const modelId = bedModelBtn.dataset.bedModel;
-      const def = IKEA_BEDS.find(b => b.id === modelId);
-      let bed = state.items.find(i => i.kind === 'bed' && i.room === state.activeBedRoom);
-      if (!bed) {
-        const rm = ROOMS.find(r => r.id === state.activeBedRoom);
-        bed = {
-          uid: `bed-${state.activeBedRoom}-${Date.now().toString(36)}`,
-          kind: 'bed',
-          room: state.activeBedRoom,
-          label: `Queen Bed (${rm.shortName})`,
-          modelId,
-          finish: def.defaultFinish,
-          x: (rm.bounds.minX + rm.bounds.maxX) / 2,
-          z: (rm.bounds.minZ + rm.bounds.maxZ) / 2,
-          rotY: 0
-        };
-        state.items.push(bed);
-      } else {
-        bed.modelId = modelId;
-        bed.finish = def.defaultFinish;
-      }
-      rebuildSingleMovable(bed.uid);
-      manipulator.select(bed.uid);
-      renderBedSection(state);
-      undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange();
-      showToast(`${state.activeBedRoom.toUpperCase()} → IKEA ${def.name}`);
-      return;
-    }
-    const qBtn = e.target.closest('[data-quick-add]');
-    if (qBtn) {
-      const tpl = QUICK_ADD_ITEMS.find(q => q.id === qBtn.dataset.quickAdd);
-      if (!tpl) return;
-      const rId = getAddTargetRoom(state);
-      const r = ROOMS.find(rm => rm.id === rId) || ROOMS[0];
-      const spot = findFreeSpotInRoom(rId, tpl.w, tpl.d);
-      const newItem = {
-        uid: `${tpl.kind}-${Date.now().toString(36)}`,
-        kind: tpl.kind,
-        room: rId,
-        label: tpl.label.split('(')[0].trim(),
-        w: tpl.w, d: tpl.d, h: tpl.h, finish: tpl.finish,
-        x: spot.x, z: spot.z, rotY: spot.rotY || 0
-      };
-      state.items.push(newItem);
-      rebuildSingleMovable(newItem.uid);
-      manipulator.select(newItem.uid);
-      undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange();
-      showToast(`Added ${newItem.label} to ${r.shortName}`);
-    }
-  });
-
-  // ---- DRAWER 2: IKEA METOD KITCHEN ----
-  document.getElementById('btn-focus-kitchen').addEventListener('click', () => flyToView('kitchen'));
-  document.getElementById('btn-pin-combo').addEventListener('click', () => {
-    if (state.kitchen.comboA) {
-      state.kitchen.comboA = null;
-      showToast('Unpinned Kitchen Combo A');
-    } else {
-      state.kitchen.comboA = { doorId: state.kitchen.doorId, countertopId: state.kitchen.countertopId };
-      showToast('Pinned Combo A — press Space to compare!');
-    }
-    renderKitchenPanel(state);
-  });
-  const swapKitchenAB = () => {
-    if (!state.kitchen.comboA) return;
-    const prev = { doorId: state.kitchen.doorId, countertopId: state.kitchen.countertopId };
-    state.kitchen.doorId = state.kitchen.comboA.doorId;
-    state.kitchen.countertopId = state.kitchen.comboA.countertopId;
-    state.kitchen.comboA = prev;
-    kitchenBuilder.applyDoor(state.kitchen.doorId);
-    kitchenBuilder.applyCountertop(state.kitchen.countertopId);
-    renderKitchenPanel(state);
-    refreshInspector();
-    notifyRayTracerGeometryChange();
-    requestRender();
-    showToast(`Swapped → ${DOORS.find(d => d.id === state.kitchen.doorId)?.shortName}`);
-  };
-  document.getElementById('btn-swap-combo').addEventListener('click', swapKitchenAB);
-  document.getElementById('panel-kitchen').addEventListener('click', (e) => {
-    applyKitchenAction(e.target);
-  });
-
-  // ---- DRAWER 3: DULUX WALL PAINTS ----
-  document.getElementById('btn-paint-reset-all').addEventListener('click', () => {
-    Object.keys(state.roomPaints).forEach(k => { state.roomPaints[k] = { paintId: 'original-white', coverage: 'all' }; });
-    applyAllRoomPaints();
-    renderPaintPanel(state);
-    renderTopBar(state);
-    refreshInspector();
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange();
-    showToast('All rooms reset to Original Promoteur White');
-  });
-  document.getElementById('btn-paint-curated').addEventListener('click', () => {
-    state.roomPaints.ch3    = { paintId: 'dv-taupe-clair', coverage: 'accent' };
-    state.roomPaints.ch1    = { paintId: 'dv-lin-naturel', coverage: 'all' };
-    state.roomPaints.ch2    = { paintId: 'dv-beige-cachemire', coverage: 'all' };
-    state.roomPaints.wc     = { paintId: 'dv-vert-sauge', coverage: 'all' };
-    state.roomPaints.sejour = { paintId: 'original-white', coverage: 'all' };
-    applyAllRoomPaints();
-    renderPaintPanel(state);
-    renderTopBar(state);
-    refreshInspector();
-    undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange();
-    showToast('Applied Curated Dulux Mix');
-  });
-  document.getElementById('panel-paint').addEventListener('click', (e) => {
-    const rBtn = e.target.closest('[data-paint-room]');
-    if (rBtn) {
-      state.activePaintRoom = rBtn.dataset.paintRoom;
-      renderPaintPanel(state);
-      flyToView(state.activePaintRoom);
-      return;
-    }
-    const covBtn = e.target.closest('[data-cov]');
-    if (covBtn) {
-      state.roomPaints[state.activePaintRoom].coverage = covBtn.dataset.cov;
-      state.activeBrushCoverage = covBtn.dataset.cov;
-      applyAllRoomPaints();
-      renderPaintPanel(state);
-      renderTopBar(state);
-      refreshInspector();
-      undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange();
-      return;
-    }
-    const pBtn = e.target.closest('[data-paint-id]');
-    if (pBtn) {
-      const pid = pBtn.dataset.paintId;
-      state.roomPaints[state.activePaintRoom].paintId = pid;
-      state.activeBrushPaintId = pid;
-      applyAllRoomPaints();
-      renderPaintPanel(state);
-      renderTopBar(state);
-      refreshInspector();
-      undoMgr.snapshot(state); saveState(state); notifyRayTracerMaterialChange();
-      const pDef = DULUX_PAINTS.find(p => p.id === pid);
-      showToast(`${state.activePaintRoom.toUpperCase()} → ${pDef.name}`);
-    }
+  const { swapKitchenAB } = bindCatalogue({
+    store, manipulator, kitchenBuilder, movableGroup, applyAllRoomPaints, refreshInspector,
+    rebuildSingleMovable, notifyRayTracerGeometryChange, notifyRayTracerMaterialChange, requestRender,
+    showToast, flyToView, flyToCustomCamera, setToolMode, setSelection, rotateSelected, duplicateSelected,
+    deleteSelected, executePrompt, findFreeSpotInRoom
   });
 
   // ---- DRAWER 4: AMBILLY SUN & TMA LIGHTS ----
@@ -1676,7 +1205,7 @@ function bindEvents() {
     state.d65Override = false;
     state.sunHour = parseFloat(e.target.value);
     applyAmbillySun();
-    saveState(state);
+    store.save();
   });
   document.getElementById('btn-sun-play').addEventListener('click', () => {
     sunPlaying = !sunPlaying;
@@ -1690,6 +1219,7 @@ function bindEvents() {
     document.getElementById('btn-sun-play').textContent = '▶ Play';
     renderLightsPanel(state);
     applyAmbillySun();
+    store.commit('D65');
   });
   document.getElementById('panel-lights').addEventListener('click', (e) => {
     const sBtn = e.target.closest('[data-sun-season]');
@@ -1698,7 +1228,7 @@ function bindEvents() {
       state.sunSeason = sBtn.dataset.sunSeason;
       renderLightsPanel(state);
       applyAmbillySun();
-      saveState(state);
+      store.save();
       return;
     }
     const qSun = e.target.closest('[data-sun-quick]');
@@ -1708,7 +1238,7 @@ function bindEvents() {
       document.getElementById('btn-sun-play').textContent = '▶ Play';
       state.sunHour = parseFloat(qSun.dataset.sunQuick);
       applyAmbillySun();
-      saveState(state);
+      store.save();
       return;
     }
     const fBtn = e.target.closest('[data-fix-room]');
@@ -1717,7 +1247,7 @@ function bindEvents() {
       rebuildLights();
       renderLightsPanel(state);
       renderTopBar(state);
-      undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange();
+      store.commit('Éclairage'); notifyRayTracerGeometryChange();
       showToast(`Updated ${fBtn.dataset.fixRoom.toUpperCase()} light fixture`);
     }
   });
@@ -1753,8 +1283,8 @@ function bindEvents() {
       rebuildSingleMovable(item.uid);
       manipulator.select(item.uid);
       flyToView(rId);
-      undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange();
-      showToast(`Saved "${item.label}" to IndexedDB (${Math.round(parsed.w * 100)}×${Math.round(parsed.d * 100)} cm)`);
+      store.commit('Mobilier'); notifyRayTracerGeometryChange();
+      showToast(parsed.persisted ? 'GLB · ' + item.label : 'GLB en mémoire seulement · GLB only available in this tab');
     } catch (err) {
       console.error('GLB import error:', err);
       showToast('Could not parse .glb/.gltf file');
@@ -1796,59 +1326,14 @@ function bindEvents() {
       state.items.push(item);
       rebuildSingleMovable(item.uid);
       manipulator.select(item.uid);
-      undoMgr.snapshot(state); saveState(state); notifyRayTracerGeometryChange();
+      store.commit('Mobilier'); notifyRayTracerGeometryChange();
       showToast(`Spawned ${item.label} in ${r.shortName}`);
     }
   });
 
-  // ---- DRAWER 7: SCENARIOS & JSON BACKUP ----
-  document.getElementById('btn-save-scenario').addEventListener('click', () => {
-    saveScenarioSlot(state.activeScenario, state);
-    renderScenarioButtons(state);
-    showToast(`Updated Scenario ${state.activeScenario}`);
-  });
-
-  document.getElementById('btn-export-json').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(serializeDesignPayload(state), null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'cassiopee-ambilly-lot17-layout.json';
-    a.click();
-    showToast('Exported apartment layout JSON');
-  });
-
-  document.getElementById('json-import-input').addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const validated = mergeAndValidateState(JSON.parse(text));
-      applyFullDesignPayload(validated);
-      undoMgr.snapshot(state);
-      showToast(`Imported layout from ${file.name}`);
-    } catch (err) {
-      console.error('JSON import error:', err);
-      showToast('Invalid layout JSON file');
-    }
-    e.target.value = '';
-  });
-
-  document.getElementById('btn-reset-layout').addEventListener('click', () => {
-    localStorage.removeItem(STORAGE_KEY);
-    state = createDefaultState();
-    applyFullDesignPayload(state);
-    setBuildingContextVisible(state.showBuilding);
-    setCurtainsVisible(state.showCurtains);
-    manipulator.select(null);
-    setSelection(null);
-    setToolMode('navigate', { silent: true });
-    undoMgr.snapshot(state);
-    showToast('Reset apartment to defaults');
-  });
-
   // ---- GLOBAL KEYBOARD SHORTCUTS ----
   window.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (e.defaultPrevented || e.target.closest?.('input,textarea,select,[contenteditable],dialog')) return;
     const key = e.key.toLowerCase();
 
     if ((e.ctrlKey || e.metaKey) && key === 'z') {
@@ -1860,6 +1345,8 @@ function bindEvents() {
     } else if (!e.ctrlKey && !e.metaKey && !e.altKey && ['1', '2', '3', '4', '5'].includes(e.key)) {
       const map = { '1': 'navigate', '2': 'arrange', '3': 'paint', '4': 'measure', '5': 'studio' };
       setToolMode(map[e.key]);
+    } else if (e.ctrlKey || e.metaKey || e.altKey) {
+      return;
     } else if (key === 'm') {
       setToolMode(state.toolMode === 'measure' ? 'navigate' : 'measure');
     } else if (key === 'r' && manipulator.selectedUid) {
@@ -1883,7 +1370,7 @@ function bindEvents() {
       }
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && manipulator.selectedUid) {
       deleteSelected();
-    } else if (e.code === 'Space' && state.kitchen.comboA) {
+    } else if (e.code === 'Space' && e.target === renderer.domElement && state.kitchen.comboA) {
       e.preventDefault();
       swapKitchenAB();
     }
@@ -1895,6 +1382,7 @@ function bindEvents() {
  * ========================================================================= */
 function animate(now) {
   requestAnimationFrame(animate);
+  if (display.lost) return;
   const dtSec = Math.min(0.1, (now - lastFrameTs) / 1000);
   lastFrameTs = now;
 
@@ -1917,15 +1405,15 @@ function animate(now) {
     if (rtActive && rayTracer) rayTracer.notifyCameraChanged();
   }
 
-  if (perfHud?.advance(now) || camModes.update(dtSec)) {
-    needsRender = true;
-  }
+  const benchmarking = perfHud?.advance(now);
+  if (benchmarking || camModes.update(dtSec)) needsRender = true;
+  display.frame(now, !rtActive && !benchmarking && needsRender);
 
   if (rtActive && rayTracer) {
     if (!rayTracer.paused || needsRender || rayTracer.hudDirty) {
       needsRender = false;
       const info = perfHud ? perfHud.measure(now, () => rayTracer.renderFrame()) : rayTracer.renderFrame();
-      if (info && now - rtLastHudTs > 140) {
+      if (info && (info.paused || now - rtLastHudTs > 140)) {
         rtLastHudTs = now;
         const pct = Math.min(100, Math.round((info.samples / info.targetSamples) * 100));
         const rateStr = info.samplesPerSec > 0 && !info.converged ? ` (${info.samplesPerSec}/s)` : '';
@@ -1960,12 +1448,12 @@ function animate(now) {
 
 async function boot() {
   initThree();
-  undoMgr.snapshot(state);
   renderAllPanels(state, lastDiagnostics, getDockExtra());
   refreshInspector();
   bindEvents();
   const query = new URLSearchParams(location.search);
   const autoRun = query.get('benchmark') === '1';
+  if (autoRun) await Promise.all([loadExterior(), hydrateAssets()]);
   if (autoRun || query.get('perf') === '1') {
     try {
       const { createPerfHud } = await import('./dev/index.js');
@@ -1973,12 +1461,13 @@ async function boot() {
         renderer, scene, camera, cutaway: OVERVIEW_CAMERAS.cutaway, requestRender, autoRun,
         thermal: query.get('thermal') === '1',
         settings: () => ({
+          tier: display.tier, scale: display.scale,
           quality: postPipeline._failed ? 'direct fallback' : postPipeline.quality,
           season: state.sunSeason, hour: state.sunHour, d65: state.d65Override,
           exterior: state.showBuilding, curtains: state.showCurtains,
           door: state.kitchen.doorId, items: state.items.length, lighting: state.lightingMode,
           swings: state.showDoorSwings, tma: state.showTmaOverlay,
-          blocked: rtActive || rayTracer?.active || sunPlaying || camTween ||
+          blocked: rtActive || tracePending || (state.showBuilding && !cassiopeeEnv) || rayTracer?.active || sunPlaying || camTween ||
             camModes.mode !== 'orbit' || state.showCeilings || state.autoHideWalls
             ? 'Use realtime 3D Cutaway with a still sun and auto-hide off.' : null
         })
@@ -1990,13 +1479,10 @@ async function boot() {
   requestRender();
   requestAnimationFrame(animate);
 
-  // Rehydrate any persisted .GLB models from IndexedDB asynchronously after UI is interactive!
-  try {
-    const hydrated = await hydrateGlbCache(state.items);
-    if (hydrated > 0) rebuildAllMovables();
-  } catch (err) {
-    console.warn('IndexedDB GLB hydration skipped:', err);
-  }
+  if (!autoRun) requestAnimationFrame(() => {
+    void loadExterior();
+    void hydrateAssets();
+  });
 }
 
 boot();
