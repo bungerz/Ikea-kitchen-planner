@@ -51,7 +51,7 @@ export function estimateItemPriceEur(item) {
   return validPrice(price) ? price : null;
 }
 
-function furnitureLine(item, fr) {
+export function furnitureLine(item, fr = false) {
   const model = definition(item);
   let size = [item.w, item.d, item.h];
   if (model) {

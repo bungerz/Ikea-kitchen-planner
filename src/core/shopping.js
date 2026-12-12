@@ -9,14 +9,14 @@ export const shoppingLabels = locale => locale === 'fr' ? {
     'Finition / Couleur', 'Qté', 'Prix unitaire €', 'Total €', 'Lien source', 'Statut', 'Notes'],
   statuses: ['À acheter', 'Commandé', 'Acheté'],
   sources: { catalog: 'Catalogue du projet', estimate: 'Estimation', custom: 'Estimation indicative', ai: 'Suggestion à vérifier',
-    entered: 'Prix saisi', unknown: 'Prix inconnu', link: 'Lien saisi', search: 'Recherche', reference: 'Référence saisie' },
+    user: 'Produit saisi', entered: 'Prix saisi', unknown: 'Prix inconnu', link: 'Lien saisi', search: 'Recherche', reference: 'Référence saisie' },
   missing: 'Non renseigné', subtotal: 'Sous-total', total: 'TOTAL', sheet: 'Achats', summary: 'Sous-totaux'
 } : {
   headers: ['Room', 'Item', 'Brand', 'Product / Series', 'Reference / Article no.', 'Dimensions (W×D×H cm)',
     'Finish / Color', 'Qty', 'Unit price €', 'Total €', 'Source link', 'Status', 'Notes'],
   statuses: ['To buy', 'Ordered', 'Bought'],
   sources: { catalog: 'Project catalog', estimate: 'Estimate', custom: 'Rough estimate', ai: 'Unverified suggestion',
-    entered: 'Entered price', unknown: 'Unknown price', link: 'Entered link', search: 'Search', reference: 'Entered reference' },
+    user: 'User-supplied product', entered: 'Entered price', unknown: 'Unknown price', link: 'Entered link', search: 'Search', reference: 'Entered reference' },
   missing: 'Unspecified', subtotal: 'Subtotal', total: 'TOTAL', sheet: 'Shopping', summary: 'Subtotals'
 };
 
@@ -62,6 +62,7 @@ export function purchaseLine(base, purchases) {
   row.unitPriceEur = validPrice(price) ? cents(price) / 100 : null;
   row.totalEur = row.unitPriceEur === null ? null : cents(row.unitPriceEur) * row.qty / 100;
   row.priceType = row.unitPriceEur === null ? 'unknown' : override ? 'entered' : base.priceType;
+  row.userProduct = edit.origin === 'user' || Boolean(edit.product || edit.brand);
   row.enteredUrl = safeProductUrl(edit.url);
   row.url = row.enteredUrl || searchUrl(row);
   return row;
@@ -139,9 +140,14 @@ export function shoppingView(lines, filter = {}, locale = 'en') {
   return { lines: result, ...summarizeLines(result) };
 }
 
+export function lineSource(row, sources) {
+  const product = row.userProduct ? sources.user : row.suggestion ? sources.ai : '';
+  return [product, sources[row.priceType]].filter(Boolean).join(' · ');
+}
+
 export function lineNotes(row, locale) {
   const { sources } = shoppingLabels(locale);
-  return [row.suggestion && sources.ai, sources[row.priceType], row.reference && sources.reference,
+  return [lineSource(row, sources), row.reference && sources.reference,
     row.enteredUrl ? sources.link : sources.search, row.detail, row.notes].filter(Boolean).join(' · ');
 }
 

@@ -1,7 +1,7 @@
 import { ROOMS } from '../catalogs/furniture.js';
 import { computeApartmentBudget, exportBudgetCsv, purchaseRoomName } from '../core/budget.js';
 import {
-  SHOPPING_FIELDS as fields, SHOPPING_STATUS as statuses, editPurchase, groupLines, lineNotes,
+  SHOPPING_FIELDS as fields, SHOPPING_STATUS as statuses, editPurchase, groupLines, lineNotes, lineSource,
   safeProductUrl, shoppingLabels, shoppingView, summarizeLines
 } from '../core/shopping.js';
 
@@ -113,7 +113,7 @@ function renderTable(lines, p, ui) {
       if (key === 'name') {
         content = `<button type="button" data-edit="${i}" aria-expanded="${opened}">
           ${content} <span>${opened ? '−' : '+'} ${t('Modifier', 'Edit')}</span></button>
-          <small>${row.suggestion ? ui.sources.ai + ' · ' : ''}${ui.sources[row.priceType]}</small>`;
+          <small>${lineSource(row, ui.sources)}</small>`;
       }
       return `<td class="shop-${key}">${content}</td>`;
     });
