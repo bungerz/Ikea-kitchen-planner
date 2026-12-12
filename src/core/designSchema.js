@@ -1,5 +1,6 @@
 import { createDefaultMovableItems, ROOMS, LIGHT_FIXTURES } from '../catalogs/furniture.js';
 import { COUNTERTOPS, DOORS, DULUX_PAINTS } from '../catalogs/materials.js';
+import { validateDesignItem } from '../ai/schema.js';
 
 export const SCHEMA_VERSION = 3;
 
@@ -103,7 +104,7 @@ function validateItems(items) {
       if (item[dim] !== undefined) check(Number.isFinite(item[dim]) && item[dim] > 0, key + '.' + dim);
     }
     if (item.kind === 'customGlb') check(isText(item.glbId), key + '.glbId');
-    if (item.kind === 'customParametric') check(isRecord(item.spec), key + '.spec');
+    if (item.kind === 'customParametric') items[i] = validateDesignItem(item);
   }
 }
 
@@ -122,10 +123,20 @@ export function mergeAndValidateState(parsed) {
   }
   const input = designFields(parsed);
   check(Object.keys(input).length > 0, 'design');
-  if (version < 3) input.d65Override ??= input.lightingMode === 'daylight';
-
   const defaults = createDefaultState();
   const next = { ...defaults, ...structuredClone(input) };
+  if (version < 3) {
+    next.d65Override = input.d65Override ?? input.lightingMode === 'daylight';
+    // v2 library templates shared their spec object with placed copies.
+    // Edits changed the geometry but left some cached dimensions stale.
+    const placed = Array.isArray(next.items) ? next.items.filter(i => i?.kind === 'customParametric') : [];
+    for (const item of placed.concat(Array.isArray(next.customLibrary) ? next.customLibrary : [])) {
+      if (!isRecord(item?.spec)) continue;
+      for (const axis of ['w', 'd', 'h']) {
+        if (Number.isFinite(item.spec[axis])) item[axis] = item.spec[axis];
+      }
+    }
+  }
   for (const key of ['roomPaints', 'roomFixtures', 'kitchen']) {
     check(isRecord(next[key]), key);
     next[key] = { ...defaults[key], ...next[key] };
@@ -154,6 +165,7 @@ export function mergeAndValidateState(parsed) {
   for (const flag of ['d65Override', 'showBuilding', 'showCurtains']) check(typeof next[flag] === 'boolean', flag);
   validateItems(next.items);
   check(Array.isArray(next.customLibrary) && next.customLibrary.every(isRecord), 'customLibrary');
+  next.customLibrary = next.customLibrary.map(validateDesignItem);
   check(isRecord(next.purchases) && Object.values(next.purchases).every(isRecord), 'purchases');
   return next;
 }
