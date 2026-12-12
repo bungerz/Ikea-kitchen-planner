@@ -1,0 +1,284 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="820" viewBox="0 0 1360 820" role="img" aria-labelledby="title description" font-family="Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title id="title">Desktop inspector · CASSIOPÉE 3D Studio</title>
+<desc id="description">Proposed French kitchen finish comparison. A schematic kitchen shows the beige HAVSTORP preview. The selected finish has a check mark. The scene sits between a tool rail and a persistent inspector.</desc>
+<rect x="0" y="0" width="1360" height="820" rx="0" fill="#f4f3ed"/>
+<rect x="0" y="0" width="1360" height="72" rx="0" fill="#ffffff"/>
+<path d="M0 72H1360" stroke="#ccd3cd" stroke-width="1" fill="none"/>
+<g transform="translate(25 17) scale(1)" >
+<rect x="0" y="0" width="38" height="38" rx="10" fill="#215b4c"/>
+<path d="M8 28V12L19 6L30 12V28L19 22L8 28M19 6V22" stroke="#ffffff" stroke-width="1.8" fill="none"/>
+</g>
+<text x="78" y="33" font-size="17" font-weight="700" fill="#1c322f" text-anchor="start" letter-spacing="1.25">CASSIOPÉE</text>
+<text x="78" y="51" font-size="13" font-weight="400" fill="#4c615b" text-anchor="start">Ambilly  ·  Lot 17</text>
+<rect x="245" y="13" width="150" height="46" rx="10" fill="#ffffff" stroke="#677b74" stroke-width="1"/>
+<g transform="translate(258 26) scale(0.8)" >
+<path d="M2 10L12 2 22 10 M5 8V21H19V8 M10 21V14H14V21" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="289" y="41" font-size="15" font-weight="700" fill="#1c322f" text-anchor="start">Cuisine</text>
+<g transform="translate(364 26) scale(0.8)" >
+<path d="M6 9L12 15 18 9" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<rect x="446" y="11" width="280" height="50" rx="12" fill="#dde5df"/>
+<rect x="449" y="14" width="91.3" height="44" rx="9" fill="#ffffff" stroke="#215b4c" stroke-width="1.5"/>
+<text x="494.7" y="41" font-size="14" font-weight="700" fill="#215b4c" text-anchor="middle">3D</text>
+<text x="586" y="41" font-size="14" font-weight="400" fill="#4c615b" text-anchor="middle">Plan</text>
+<text x="677.3" y="41" font-size="14" font-weight="400" fill="#4c615b" text-anchor="middle">Visite</text>
+<rect x="776" y="14" width="44" height="44" rx="10" fill="#ffffff"/>
+<g transform="translate(788 26) scale(0.8)" >
+<path d="M9 5 3 11 9 17 M4 11H14Q21 11 21 20" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<rect x="824" y="14" width="44" height="44" rx="10" fill="#ffffff"/>
+<g transform="translate(836 26) scale(0.8)" >
+<path d="M15 5 21 11 15 17 M20 11H10Q3 11 3 20" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<g transform="translate(903 26) scale(0.8)" >
+<path d="M3 4V10H9 M3 10 A9 9 0 1 1 4 16 M12 7V12L16 14" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="933" y="41" font-size="14" font-weight="700" fill="#1c322f" text-anchor="start">Historique</text>
+<rect x="1032" y="14" width="187" height="44" rx="10" fill="#f4f3ed"/>
+<g transform="translate(1045 26) scale(0.8)" >
+<path d="M18 10A7.5 7.5 0 1 1 3 10A7.5 7.5 0 1 1 18 10 M16 16L22 22" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="1074" y="41" font-size="14" font-weight="400" fill="#1c322f" text-anchor="start">Commandes</text>
+<text x="1205" y="41" font-size="13" font-weight="700" fill="#4c615b" text-anchor="end">Ctrl K</text>
+<text x="1261" y="41" font-size="15" font-weight="700" fill="#1c322f" text-anchor="middle">FR</text>
+<g transform="translate(1275 28) scale(0.7)" >
+<path d="M6 9L12 15 18 9" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<rect x="1302" y="14" width="44" height="44" rx="10" fill="#ffffff"/>
+<g transform="translate(1314 26) scale(0.8)" >
+<path d="M3 6H8 M12 6H21 M3 12H14 M18 12H21 M3 18H6 M10 18H21 M8 4H12V8H8Z M14 10H18V14H14Z M6 16H10V20H6Z" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<rect x="0" y="73" width="92" height="747" rx="0" fill="#ffffff"/>
+<path d="M92 73V820" stroke="#ccd3cd" stroke-width="1" fill="none"/>
+<g transform="translate(35.5 100.5) scale(0.9)" >
+<path d="M12 3V21M3 12H21" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="46" y="138" font-size="13" font-weight="400" fill="#1c322f" text-anchor="middle">Ajouter</text>
+<rect x="9" y="166" width="74" height="58" rx="10" fill="#e4f0e9"/>
+<g transform="translate(35.5 174.5) scale(0.9)" >
+<path d="M3 3H21V21H3Z M3 12H21 M12 3V12M9 8V10M15 8V10 M9 15H15" stroke="#215b4c" stroke-width="2" fill="none"/>
+</g>
+<text x="46" y="212" font-size="13" font-weight="700" fill="#215b4c" text-anchor="middle">Cuisine</text>
+<g transform="translate(35.5 248.5) scale(0.9)" >
+<path d="M4 3H10V18A3 3 0 1 1 4 18Z M10 9L15 4L20 9L9 20M15 14H21V21H7M7 17.5V18" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="46" y="286" font-size="13" font-weight="400" fill="#1c322f" text-anchor="middle">Finitions</text>
+<g transform="translate(35.5 322.5) scale(0.9)" >
+<path d="M17 12 A5 5 0 1 1 7 12 A5 5 0 1 1 17 12M12 1V4M12 20V23M1 12H4M20 12H23M4 4L6.2 6.2M17.8 17.8L20 20M20 4L17.8 6.2M6.2 17.8L4 20" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="46" y="360" font-size="13" font-weight="400" fill="#1c322f" text-anchor="middle">Lumière</text>
+<g transform="translate(35.5 396.5) scale(0.9)" >
+<path d="M10 4Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 4Z M19 1V7M16 4H22" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="46" y="434" font-size="13" font-weight="400" fill="#1c322f" text-anchor="middle">Créer IA</text>
+<g transform="translate(35.5 470.5) scale(0.9)" >
+<path d="M2 7H7L9 4H15L17 7H22V20H2Z M16 13A4 4 0 1 1 8 13A4 4 0 1 1 16 13" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="46" y="508" font-size="13" font-weight="400" fill="#1c322f" text-anchor="middle">Photo</text>
+<g transform="translate(35.5 544.5) scale(0.9)" >
+<path d="M10 5H21M10 12H21M10 19H21M2 5L4 7 7 3M2 12L4 14 7 10M2 19L4 21 7 17" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="46" y="582" font-size="13" font-weight="400" fill="#1c322f" text-anchor="middle">Achats</text>
+<g transform="translate(35.5 748.5) scale(0.9)" >
+<path d="M3 6H21M3 12H21M3 18H21" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="46" y="786" font-size="13" font-weight="400" fill="#1c322f" text-anchor="middle">Projet</text>
+<!-- Kitchen schematic. The fixed shell is unchanged. -->
+<g transform="translate(192 134) scale(0.86)" stroke-linejoin="round">
+<path d="M274.1 362.1L831.8 522.5L558.9 673.6L1.2 513.1Z" stroke="#c5c6bb" stroke-width="1.35" fill="#e4e0d8"/>
+<path d="M369.7 393.9L101.9 542.1" stroke="#cac8bf" stroke-width="1" fill="none"/>
+<path d="M457.3 419.1L189.5 567.3" stroke="#cac8bf" stroke-width="1" fill="none"/>
+<path d="M544.9 444.3L277.1 592.5" stroke="#cac8bf" stroke-width="1" fill="none"/>
+<path d="M632.5 469.5L364.7 617.7" stroke="#cac8bf" stroke-width="1" fill="none"/>
+<path d="M720.1 494.7L452.3 642.9" stroke="#cac8bf" stroke-width="1" fill="none"/>
+<path d="M807.7 519.9L539.9 668.1" stroke="#cac8bf" stroke-width="1" fill="none"/>
+<path d="M258.7 370.6L816.4 531.1" stroke="#cac8bf" stroke-width="1" fill="none"/>
+<path d="M196.9 404.8L754.6 565.3" stroke="#cac8bf" stroke-width="1" fill="none"/>
+<path d="M135.1 439L692.8 599.5" stroke="#cac8bf" stroke-width="1" fill="none"/>
+<path d="M73.3 473.2L631 633.7" stroke="#cac8bf" stroke-width="1" fill="none"/>
+<path d="M11.5 507.4L569.2 667.9" stroke="#cac8bf" stroke-width="1" fill="none"/>
+<path d="M269 364.9L820.8 523.7L820.8 153.7L269 -5.1Z" stroke="#c5c6bb" stroke-width="1.35" fill="#fcfbf7"/>
+<path d="M820.8 523.7L572.6 661.1L572.6 291.1L820.8 153.7Z" stroke="#c5c6bb" stroke-width="1.35" fill="#edeae0"/>
+<path d="M391.6 181.2L354.5 201.7L354.5 65.5L391.6 45Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M354.5 201.7L442.1 226.9L442.1 90.7L354.5 65.5Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M391.6 45L479.2 70.2L442.1 90.7L354.5 65.5Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M433.4 212.5L433.4 191.8" stroke="#414f4b" stroke-width="3.8" fill="none"/>
+<path d="M479.2 206.4L442.1 226.9L442.1 90.7L479.2 70.2Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M442.1 226.9L529.7 252.1L529.7 115.9L442.1 90.7Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M479.2 70.2L566.8 95.4L529.7 115.9L442.1 90.7Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M450.9 217.6L450.9 196.8" stroke="#414f4b" stroke-width="3.8" fill="none"/>
+<path d="M566.8 231.6L529.7 252.1L529.7 115.9L566.8 95.4Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M529.7 252.1L617.3 277.3L617.3 141.1L529.7 115.9Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M566.8 95.4L654.4 120.6L617.3 141.1L529.7 115.9Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M608.6 262.9L608.6 242.2" stroke="#414f4b" stroke-width="3.8" fill="none"/>
+<path d="M391.6 400.2L335 431.6L335 418.2L391.6 386.9Z" stroke="#7d766b" stroke-width="1.35" fill="#7d766b"/>
+<path d="M335 431.6L597.8 507.2L597.8 493.8L335 418.2Z" stroke="#7d766b" stroke-width="1.35" fill="#7d766b"/>
+<path d="M391.6 386.9L654.4 462.5L597.8 493.8L335 418.2Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M391.6 386.9L329.8 421.1L329.8 304.2L391.6 270Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M329.8 421.1L417.4 446.3L417.4 329.4L329.8 304.2Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M391.6 270L479.2 295.2L417.4 329.4L329.8 304.2Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M329.8 363.4L417.4 388.6" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M329.8 333.8L417.4 359" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M357.5 383.2L389.7 392.4" stroke="#414f4b" stroke-width="3.8" fill="none"/>
+<path d="M357.5 353.6L389.7 362.8" stroke="#414f4b" stroke-width="3.8" fill="none"/>
+<path d="M357.5 324L389.7 333.2" stroke="#414f4b" stroke-width="3.8" fill="none"/>
+<path d="M479.2 412.1L417.4 446.3L417.4 329.4L479.2 295.2Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M417.4 446.3L505 471.5L505 354.6L417.4 329.4Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M479.2 295.2L566.8 320.4L505 354.6L417.4 329.4Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M417.4 388.6L505 413.8" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M445.1 408.4L477.3 417.6" stroke="#414f4b" stroke-width="3.8" fill="none"/>
+<path d="M445.1 349.2L477.3 358.4" stroke="#414f4b" stroke-width="3.8" fill="none"/>
+<path d="M566.8 437.3L505 471.5L505 354.6L566.8 320.4Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M505 471.5L592.6 496.7L592.6 379.8L505 354.6Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M566.8 320.4L654.4 345.6L592.6 379.8L505 354.6Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M505 413.8L592.6 439" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M505 384.2L592.6 409.4" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M532.7 433.6L564.9 442.8" stroke="#414f4b" stroke-width="3.8" fill="none"/>
+<path d="M532.7 404L564.9 413.2" stroke="#414f4b" stroke-width="3.8" fill="none"/>
+<path d="M532.7 374.4L564.9 383.6" stroke="#414f4b" stroke-width="3.8" fill="none"/>
+<path d="M391.6 270L326.7 305.9L326.7 301.4L391.6 265.5Z" stroke="#7d766b" stroke-width="1.35" fill="#e1e4dc"/>
+<path d="M326.7 305.9L589.5 381.5L589.5 377L326.7 301.4Z" stroke="#7d766b" stroke-width="1.35" fill="#fffcf6"/>
+<path d="M391.6 265.5L654.4 341.1L589.5 377L326.7 301.4Z" stroke="#7d766b" stroke-width="1.35" fill="#fffcf6"/>
+<path d="M473.1 299.5L546.1 320.5L504.9 343.3L431.9 322.3Z" stroke="#414f4b" stroke-width="2" fill="#d9dfdb"/>
+<path d="M515.8 306.6L515.8 262.9L492.1 276L492.1 289.3" stroke="#414f4b" stroke-width="5" fill="none"/>
+<path d="M654.4 475.8L594.7 508.9L594.7 153.7L654.4 120.6Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M594.7 508.9L682.3 534.1L682.3 178.9L594.7 153.7Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M654.4 120.6L742 145.8L682.3 178.9L594.7 153.7Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M594.7 495.5L682.3 520.7" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M594.7 437.8L682.3 463" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M594.7 408.2L682.3 433.4" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M594.7 378.6L592.6 379.8L592.6 291L594.7 289.8Z" stroke="#7d766b" stroke-width="1.35" fill="#414f4b"/>
+<path d="M592.6 379.8L680.2 405L680.2 316.2L592.6 291Z" stroke="#7d766b" stroke-width="1.35" fill="#414f4b"/>
+<path d="M594.7 289.8L682.3 315L680.2 316.2L592.6 291Z" stroke="#7d766b" stroke-width="1.35" fill="#414f4b"/>
+<path d="M605.7 311L667.1 328.7" stroke="#d9dfdb" stroke-width="4" fill="none"/>
+<path d="M603.4 279L603.4 259.8" stroke="#414f4b" stroke-width="4" fill="none"/>
+<path d="M742 501L676.1 537.5L676.1 182.3L742 145.8Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M676.1 537.5L753.5 559.7L753.5 204.5L676.1 182.3Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M742 145.8L819.4 168.1L753.5 204.5L676.1 182.3Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M687.8 367.7L687.8 341" stroke="#414f4b" stroke-width="4" fill="none"/>
+<path d="M684.4 334.7L614.4 373.5L614.4 237.3L684.4 198.5Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M614.4 373.5L666.9 388.6L666.9 252.4L614.4 237.3Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M684.4 198.5L737 213.7L666.9 252.4L614.4 237.3Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M628.8 353.6L628.8 332.9" stroke="#414f4b" stroke-width="4" fill="none"/>
+<path d="M614.4 373.5L544.3 412.2L544.3 276.1L614.4 237.3Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M544.3 412.2L596.9 427.3L596.9 291.2L544.3 276.1Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M614.4 237.3L666.9 252.4L596.9 291.2L544.3 276.1Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M558.8 392.4L558.8 371.7" stroke="#414f4b" stroke-width="4" fill="none"/>
+<path d="M667.3 535L500.5 627.3L500.5 497.1L667.3 404.7Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M500.5 627.3L586.6 652.1L586.6 521.8L500.5 497.1Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M667.3 404.7L753.5 429.5L586.6 521.8L500.5 497.1Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M643.6 536.2L643.6 417.8" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M581.8 570.4L581.8 452" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M643.6 536.2L581.8 570.4" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M643.6 478.5L581.8 512.7" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M643.6 447.4L581.8 481.6" stroke="#7d766b" stroke-width="1.35" fill="none"/>
+<path d="M662.9 403.5L496.1 495.8L496.1 490.6L662.9 398.3Z" stroke="#7d766b" stroke-width="1.35" fill="#e1e4dc"/>
+<path d="M496.1 495.8L586.6 521.8L586.6 516.7L496.1 490.6Z" stroke="#7d766b" stroke-width="1.35" fill="#fffcf6"/>
+<path d="M662.9 398.3L753.5 424.3L586.6 516.7L496.1 490.6Z" stroke="#7d766b" stroke-width="1.35" fill="#fffcf6"/>
+<path d="M642.9 416L714.4 436.6L658.8 467.4L587.2 446.8Z" stroke="#414f4b" stroke-width="1.35" fill="#414f4b"/>
+<ellipse cx="647.4" cy="429.5" rx="12" ry="6" fill="none" stroke="#a9b5b2" stroke-width="1.5"/>
+<ellipse cx="619.6" cy="444.9" rx="12" ry="6" fill="none" stroke="#a9b5b2" stroke-width="1.5"/>
+<ellipse cx="681" cy="439.1" rx="12" ry="6" fill="none" stroke="#a9b5b2" stroke-width="1.5"/>
+<ellipse cx="653.2" cy="454.5" rx="12" ry="6" fill="none" stroke="#a9b5b2" stroke-width="1.5"/>
+<path d="M304 375L242.2 409.2L242.2 133.9L304 99.7Z" stroke="#7d766b" stroke-width="1.35" fill="#b4bdb9"/>
+<path d="M242.2 409.2L329.8 434.4L329.8 159.1L242.2 133.9Z" stroke="#7d766b" stroke-width="1.35" fill="#d9dfdb"/>
+<path d="M304 99.7L391.6 124.9L329.8 159.1L242.2 133.9Z" stroke="#7d766b" stroke-width="1.35" fill="#eff2ee"/>
+<path d="M242.2 308.6L329.8 333.8" stroke="#414f4b" stroke-width="2.7" fill="none"/>
+<path d="M315.2 304.4L315.2 254.1" stroke="#414f4b" stroke-width="4" fill="none"/>
+<path d="M284.4 512.3L221.6 547.1L221.6 416.8L284.4 382.1Z" stroke="#7d766b" stroke-width="1.35" fill="#a19584"/>
+<path d="M221.6 547.1L499 626.9L499 496.6L221.6 416.8Z" stroke="#7d766b" stroke-width="1.35" fill="#b2a593"/>
+<path d="M284.4 382.1L561.8 461.9L499 496.6L221.6 416.8Z" stroke="#7d766b" stroke-width="1.35" fill="#d8d0bf"/>
+<path d="M281.1 380.2L217.2 415.6L217.2 410.4L281.1 375.1Z" stroke="#7d766b" stroke-width="1.35" fill="#e1e4dc"/>
+<path d="M217.2 415.6L496.1 495.8L496.1 490.6L217.2 410.4Z" stroke="#7d766b" stroke-width="1.35" fill="#fffcf6"/>
+<path d="M281.1 375.1L559.9 455.3L496.1 490.6L217.2 410.4Z" stroke="#7d766b" stroke-width="1.35" fill="#fffcf6"/>
+<path d="M222.6 546.5L214.4 551.1L214.4 373.5L222.6 368.9Z" stroke="#7d766b" stroke-width="1.35" fill="#d4d0c8"/>
+<path d="M214.4 551.1L579.4 656.1L579.4 478.5L214.4 373.5Z" stroke="#7d766b" stroke-width="1.35" fill="#eeede6"/>
+<path d="M222.6 368.9L587.6 473.9L579.4 478.5L214.4 373.5Z" stroke="#7d766b" stroke-width="1.35" fill="#fffcf6"/>
+</g>
+<rect x="118" y="98" width="203" height="44" rx="11" fill="#ffffff" stroke="#677b74" stroke-width="1"/>
+<circle cx="139" cy="120" r="5" fill="#215b4c"/>
+<text x="154" y="125" font-size="14" font-weight="700" fill="#1c322f" text-anchor="start">B  ·  HAVSTORP Beige</text>
+<rect x="927" y="98" width="44" height="44" rx="10" fill="#ffffff"/>
+<g transform="translate(939 110) scale(0.8)" >
+<path d="M2 7L12 2 22 7 12 12Z M2 12L12 17 22 12M2 17L12 22 22 17" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<rect x="927" y="150" width="44" height="44" rx="10" fill="#ffffff"/>
+<g transform="translate(939 162) scale(0.8)" >
+<path d="M2 9V3H8M16 3H22V9M2 15V21H8M16 21H22V15" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<rect x="314" y="731" width="439" height="64" rx="15" fill="#ffffff" stroke="#ccd3cd" stroke-width="1"/>
+<rect x="323" y="734" width="100.8" height="58" rx="10" fill="#e4f0e9"/>
+<g transform="translate(362.9 742.5) scale(0.9)" >
+<path d="M12 3A9 9 0 1 1 4 8 M2 3L4 8 9 6 M8 12H16 M12 8V16" stroke="#215b4c" stroke-width="2" fill="none"/>
+</g>
+<text x="373.4" y="780" font-size="13" font-weight="700" fill="#215b4c" text-anchor="middle">Explorer</text>
+<g transform="translate(469.6 742.5) scale(0.9)" >
+<path d="M2 12H22M6 8 2 12 6 16M18 8 22 12 18 16M12 2V22M8 6 12 2 16 6M8 18 12 22 16 18" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="480.1" y="780" font-size="13" font-weight="400" fill="#1c322f" text-anchor="middle">Déplacer</text>
+<g transform="translate(576.4 742.5) scale(0.9)" >
+<path d="M2 15L15 2L22 9L9 22Z M6 11L9 14M10 7L13 10M14 3L17 6" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="586.9" y="780" font-size="13" font-weight="400" fill="#1c322f" text-anchor="middle">Mesurer</text>
+<g transform="translate(683.1 742.5) scale(0.9)" >
+<path d="M2 3H7M2 3V8M22 3H17M22 3V8M2 21H7M2 21V16M22 21H17M22 21V16M7 12L11 16L17 9" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<text x="693.6" y="780" font-size="13" font-weight="400" fill="#1c322f" text-anchor="middle">Sélection</text>
+<g transform="translate(1000 72) scale(1)" >
+<rect x="0" y="0" width="360" height="748" rx="0" fill="#ffffff"/>
+<path d="M0 0V748" stroke="#ccd3cd" stroke-width="1" fill="none"/>
+<text x="22" y="33" font-size="12" font-weight="700" fill="#4c615b" text-anchor="start" letter-spacing="1.2">CUISINE  /  IKEA METOD</text>
+<text x="22" y="70" font-size="27" font-weight="700" fill="#1c322f" text-anchor="start">Façades</text>
+<g transform="translate(313 28) scale(0.8)" >
+<path d="M5 5 19 19 M5 19 19 5" stroke="#1c322f" stroke-width="2" fill="none"/>
+</g>
+<rect x="22" y="89" width="316" height="50" rx="12" fill="#dde5df"/>
+<text x="102.5" y="119" font-size="14" font-weight="400" fill="#4c615b" text-anchor="middle">A  ·  Référence</text>
+<rect x="180" y="92" width="155" height="44" rx="9" fill="#ffffff" stroke="#215b4c" stroke-width="1.5"/>
+<text x="257.5" y="119" font-size="14" font-weight="700" fill="#215b4c" text-anchor="middle">B  ·  Aperçu</text>
+<text x="22" y="172" font-size="15" font-weight="700" fill="#1c322f" text-anchor="start">6 finitions</text>
+<text x="338" y="172" font-size="14" font-weight="400" fill="#4c615b" text-anchor="end">Éclairage D65</text>
+<rect x="22" y="190" width="316" height="60" rx="11" fill="#ffffff" stroke="#677b74" stroke-width="1"/>
+<rect x="32" y="201" width="38" height="38" rx="6" fill="#EFEAD9" stroke="#88847c" stroke-width="1"/>
+<rect x="37" y="206" width="28" height="28" rx="1" fill="none" stroke="#928b7b" stroke-width="1"/>
+<text x="81" y="217" font-size="14" font-weight="700" fill="#1c322f" text-anchor="start">BODBYN</text>
+<text x="81" y="235" font-size="14" font-weight="400" fill="#4c615b" text-anchor="start">Blanc cassé</text>
+<rect x="22" y="258" width="316" height="60" rx="11" fill="#ffffff" stroke="#677b74" stroke-width="1"/>
+<rect x="32" y="269" width="38" height="38" rx="6" fill="#C6BCAA" stroke="#88847c" stroke-width="1"/>
+<rect x="37" y="274" width="28" height="28" rx="1" fill="none" stroke="#928b7b" stroke-width="1"/>
+<path d="M42.6 274v28" stroke="#928b7b" stroke-width="1" fill="none"/>
+<path d="M48.2 274v28" stroke="#928b7b" stroke-width="1" fill="none"/>
+<path d="M53.8 274v28" stroke="#928b7b" stroke-width="1" fill="none"/>
+<path d="M59.4 274v28" stroke="#928b7b" stroke-width="1" fill="none"/>
+<text x="81" y="285" font-size="14" font-weight="700" fill="#1c322f" text-anchor="start">STENSUND</text>
+<text x="81" y="303" font-size="14" font-weight="400" fill="#4c615b" text-anchor="start">Beige</text>
+<rect x="22" y="326" width="316" height="60" rx="11" fill="#e4f0e9" stroke="#215b4c" stroke-width="2"/>
+<rect x="32" y="337" width="38" height="38" rx="6" fill="#B2A593" stroke="#88847c" stroke-width="1"/>
+<text x="81" y="353" font-size="14" font-weight="700" fill="#1c322f" text-anchor="start">HAVSTORP</text>
+<text x="81" y="371" font-size="14" font-weight="400" fill="#4c615b" text-anchor="start">Beige</text>
+<circle cx="314" cy="356" r="12" fill="#215b4c"/>
+<g transform="translate(306 348) scale(0.7)" >
+<path d="M4 12 9 17 20 6" stroke="#ffffff" stroke-width="2" fill="none"/>
+</g>
+<rect x="22" y="394" width="316" height="60" rx="11" fill="#ffffff" stroke="#677b74" stroke-width="1"/>
+<rect x="32" y="405" width="38" height="38" rx="6" fill="#8A8072" stroke="#88847c" stroke-width="1"/>
+<path d="M33 411h36" stroke="#cfc5b2" stroke-width="1.8" fill="none"/>
+<text x="81" y="421" font-size="14" font-weight="700" fill="#1c322f" text-anchor="start">UPPLÖV</text>
+<text x="81" y="439" font-size="14" font-weight="400" fill="#4c615b" text-anchor="start">Mat beige foncé</text>
+<rect x="22" y="462" width="316" height="60" rx="11" fill="#ffffff" stroke="#677b74" stroke-width="1"/>
+<rect x="32" y="473" width="38" height="38" rx="6" fill="#6A6157" stroke="#88847c" stroke-width="1"/>
+<path d="M33 479h36" stroke="#cfc5b2" stroke-width="1.8" fill="none"/>
+<text x="81" y="489" font-size="14" font-weight="700" fill="#1c322f" text-anchor="start">VOXTORP</text>
+<text x="81" y="507" font-size="14" font-weight="400" fill="#4c615b" text-anchor="start">Brillant gris-brun</text>
+<rect x="22" y="530" width="316" height="60" rx="11" fill="#ffffff" stroke="#677b74" stroke-width="1"/>
+<rect x="32" y="541" width="38" height="38" rx="6" fill="#5C544A" stroke="#88847c" stroke-width="1"/>
+<text x="81" y="557" font-size="14" font-weight="700" fill="#1c322f" text-anchor="start">HAVSTORP</text>
+<text x="81" y="575" font-size="14" font-weight="400" fill="#4c615b" text-anchor="start">Marron beige</text>
+<path d="M22 627H338" stroke="#ccd3cd" stroke-width="1" fill="none"/>
+<text x="22" y="658" font-size="14" font-weight="700" fill="#215b4c" text-anchor="start">A</text>
+<text x="48" y="658" font-size="14" font-weight="400" fill="#4c615b" text-anchor="start">BODBYN Blanc cassé</text>
+<rect x="22" y="680" width="316" height="48" rx="10" fill="#215b4c" stroke="#215b4c" stroke-width="1"/>
+<text x="180" y="709" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">Appliquer la finition B</text>
+</g>
+</svg>
