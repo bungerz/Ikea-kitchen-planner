@@ -1,4 +1,6 @@
 import './styles/main.css';
+import { mountStudio } from './features/studio.js';
+import './features/studio.css';
 import { bindCatalogue } from './features/catalogue.js';
 import { createRenderer } from './render/renderer.js';
 import { getFootprintBounds, getItemFootprint } from './core/floorplan.js';
@@ -53,7 +55,7 @@ import { renderContextualInspector } from './ui/inspector.js';
  * ========================================================================= */
 const store = createDesignStore({ onError: () => queueMicrotask(showSaveWarning) });
 const { state } = store;
-let colours, display, exteriorLoad, tracePending = false;
+let colours, studio, display, exteriorLoad, tracePending = false;
 let hydrationId = 0;
 
 let renderer, scene, camera, controls;
@@ -329,6 +331,7 @@ function initThree() {
     getTracer: () => rayTracer?.active ? rayTracer : null,
     requestRender, tier: state.qualityTier, effects: state.postFxQuality,
     onLost() {
+      studio?.cancel();
       rtActive = false;
       perfHud?.traceStopped();
       document.getElementById('rt-hud').classList.add('hidden');
@@ -489,7 +492,7 @@ function applyAmbillySun() {
 
   // Update dynamic sky-synced IBL reflections (when not in RT mode)
   if (!rtActive && skyIBL && !display?.lost) {
-    scene.environment = skyIBL.update(sunData, state.d65Override);
+    scene.environment = skyIBL.update(sunData, state.d65Override, display?.tier);
   }
 
   if (cassiopeeEnv) cassiopeeEnv.updateSky(sunData, state.d65Override);
@@ -634,23 +637,46 @@ function notifyRayTracerMaterialChange() {
   if (rtActive && rayTracer) rayTracer.notifyMaterialsChanged();
 }
 
-async function renderAndSavePhoto() {
-  if (!rtActive || !rayTracer) return saveViewportPng();
-  const tracer = rayTracer;
-  const btn = document.getElementById('btn-rt-photo');
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ Rendering photo…'; }
-  showToast('Rendering high-res photo… keep the camera still');
-  try {
-    await tracer.renderPhoto();
-    saveViewportPng();
-  } catch (err) {
-    showToast(`Photo cancelled: ${err?.message || err}`);
-  } finally {
-    tracer.endPhoto();
-    display.sync();
-    if (btn) { btn.disabled = false; btn.textContent = '📸 Render & Save Photo'; }
-    requestRender();
+function renderAndSavePhoto() {
+  return studio.savePhoto();
+}
+
+function mountPhotography() {
+  let root = document.querySelector('#studio-extras');
+  if (!root) {
+    root = document.createElement('section');
+    document.getElementById('rt-hud').append(root);
   }
+  return mountStudio(root, {
+    renderer, store, camera, controls, getTracer: () => rtActive ? rayTracer : null,
+    startTrace: toggleRayTracing, requestRender, syncDisplay: () => display.sync(), showToast,
+    jump(id, sunset) {
+      sunPlaying = false;
+      camTween = null;
+      if (camModes.mode !== 'orbit') camModes.setMode('orbit');
+      const view = ROOMS.find(r => r.id === id).camera;
+      state.activeView = id;
+      controls.target.set(...view.target);
+      camera.position.set(...view.pos);
+      camera.lookAt(controls.target);
+      camera.updateMatrixWorld(true);
+      if (sunset) {
+        state.d65Override = false;
+        state.sunHour = computeAmbillySun(state.sunSeason, state.sunHour).sunsetHour - 0.15;
+      }
+      setCeilingsVisible(true);
+      applyAmbillySun();
+      renderTopBar(state);
+      rayTracer?.notifyCameraChanged();
+      requestRender();
+    },
+    restoreScene() {
+      setCeilingsVisible(state.showCeilings);
+      applyAmbillySun();
+      renderTopBar(state);
+      requestRender();
+    }
+  });
 }
 
 function saveViewportPng() {
@@ -667,6 +693,7 @@ async function toggleRayTracing() {
 
   if (tracePending || display.lost) return;
   if (rtActive && rayTracer) {
+    studio?.cancel();
     rayTracer.disable();
     perfHud?.traceStopped();
     rtActive = false;
@@ -674,10 +701,12 @@ async function toggleRayTracing() {
     renderModeDockAndSubbar(state, getDockExtra());
     applyAmbillySun();
     display.sync();
+    studio?.refresh();
     showToast('Realtime');
     return;
   }
 
+  if (state.toolMode !== 'studio') setToolMode('studio', { silent: true });
   // Ensure Perspective camera for Path Tracing
   if (camModes.mode === 'plan2d') camModes.setMode('orbit');
   if (launchBtn) launchBtn.textContent = '⏳ Building BVH…';
@@ -742,6 +771,7 @@ async function toggleRayTracing() {
 }
 
 function updateRtHudControls() {
+  studio?.refresh();
   if (!rayTracer) return;
   document.querySelectorAll('.rt-prof-btn').forEach(btn => {
     const active = btn.dataset.rtProf === rayTracer.profileKey;
@@ -1397,7 +1427,23 @@ function animate(now) {
   if (rtActive && rayTracer) {
     if (!rayTracer.paused || needsRender || rayTracer.hudDirty) {
       needsRender = false;
-      const info = perfHud ? perfHud.measure(now, () => rayTracer.renderFrame()) : rayTracer.renderFrame();
+      let info;
+      try {
+        info = perfHud ? perfHud.measure(now, () => rayTracer.renderFrame()) : rayTracer.renderFrame();
+      } catch {
+        studio?.cancel();
+        perfHud?.traceStopped();
+        rtActive = false;
+        try { rayTracer.dispose(); } catch { /* WebGL may already have been lost. */ }
+        rayTracer = null;
+        document.getElementById('rt-hud').classList.add('hidden');
+        renderModeDockAndSubbar(state, getDockExtra());
+        display.sync();
+        applyAmbillySun();
+        requestRender();
+        showToast(state.locale === 'fr' ? 'Rendu interrompu, retour au temps réel.' : 'Render stopped, back to realtime.');
+        return;
+      }
       if (info && (info.paused || now - rtLastHudTs > 140)) {
         rtLastHudTs = now;
         const pct = Math.min(100, Math.round((info.samples / info.targetSamples) * 100));
@@ -1436,6 +1482,7 @@ async function boot() {
   renderAllPanels(state, lastDiagnostics, getDockExtra());
   refreshInspector();
   bindEvents();
+  studio = mountPhotography();
   let colourRoot = document.querySelector('#lighting-extras');
   if (!colourRoot) {
     colourRoot = document.createElement('section');
