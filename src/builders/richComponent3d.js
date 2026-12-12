@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { WOOD_FINISHES } from '../catalogs/materials.js';
 import { getWoodPbrTextures, getFabricPbrTextures } from './textures.js';
 import { saveGlbBuffer, loadGlbBuffer } from '../storage/glbStore.js';
@@ -12,7 +11,7 @@ import { saveGlbBuffer, loadGlbBuffer } from '../storage/glbStore.js';
  * - Imported .glb / .gltf 3D models (persisted in IndexedDB!)
  * ========================================================================= */
 
-const gltfLoader = new GLTFLoader();
+let gltfLoader;
 const glbCache = new Map(); // glbId -> parsed GLTF scene
 
 function buildPbrMaterial(matSpec = {}) {
@@ -344,7 +343,8 @@ export function buildRichComponentMesh(item) {
   return g;
 }
 
-function parseGlbArrayBuffer(buf, cacheId) {
+async function parseGlbArrayBuffer(buf, cacheId) {
+  gltfLoader ??= new (await import('three/examples/jsm/loaders/GLTFLoader.js')).GLTFLoader();
   return new Promise((resolve, reject) => {
     gltfLoader.parse(buf, '', (gltf) => {
       const root = gltf.scene;
@@ -372,6 +372,9 @@ function parseGlbArrayBuffer(buf, cacheId) {
       root.position.y -= box2.min.y;
 
       root.traverse(obj => {
+        if (obj.geometry) obj.geometry.userData.shared = true;
+        const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of materials) if (mat) mat.userData.shared = true;
         if (obj.isMesh) {
           obj.castShadow = true;
           obj.receiveShadow = true;
@@ -396,25 +399,27 @@ export async function parseGlbFile(file) {
   const buf = await file.arrayBuffer();
   const cacheId = `glb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const meta = await parseGlbArrayBuffer(buf.slice(0), cacheId);
-  await saveGlbBuffer(cacheId, buf);
-  return meta;
+  const persisted = await saveGlbBuffer(cacheId, buf);
+  return { ...meta, persisted };
 }
 
 /**
  * Rehydrates persisted .GLB models from IndexedDB on page boot.
  */
-export async function hydrateGlbCache(items = []) {
-  const glbItems = items.filter(it => it && it.kind === 'customGlb' && it.glbId && !glbCache.has(it.glbId));
+export async function hydrateGlbCache(items = [], onMissing) {
+  const ids = new Set(items.filter(it => it?.kind === 'customGlb').map(it => it.glbId));
   let loaded = 0;
-  for (const it of glbItems) {
+  for (const id of ids) {
+    if (!id || glbCache.has(id)) continue;
     try {
-      const buf = await loadGlbBuffer(it.glbId);
+      const buf = await loadGlbBuffer(id);
       if (buf) {
-        await parseGlbArrayBuffer(buf, it.glbId);
+        await parseGlbArrayBuffer(buf, id);
         loaded++;
       }
     } catch (_) {}
   }
+  onMissing?.([...ids].filter(id => !glbCache.has(id)));
   return loaded;
 }
 
@@ -428,11 +433,14 @@ export function buildGlbItemMesh(item) {
     }
     g.add(clone);
   } else {
+    g.userData.missingAsset = true;
     const ph = new THREE.Mesh(
       new THREE.BoxGeometry(item.w || 0.8, item.h || 0.8, item.d || 0.6),
       new THREE.MeshStandardMaterial({ color: '#B5A898', roughness: 0.7 })
     );
     ph.position.y = (item.h || 0.8) / 2;
+    ph.scale.setScalar(item.scaleFactor || 1);
+    ph.position.y *= item.scaleFactor || 1;
     g.add(ph);
   }
   const s = item.scaleFactor || 1;

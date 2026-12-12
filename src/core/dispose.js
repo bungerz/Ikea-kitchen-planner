@@ -34,6 +34,7 @@ export function disposeMaterial(mat, { keepSharedTextures = true } = {}) {
 export function disposeObject3D(root, { keepSharedTextures = true } = {}) {
   if (!root) return;
   root.traverse((obj) => {
+    if (obj.isInstancedMesh) obj.dispose?.();
     if (obj.geometry && !obj.geometry.userData?.shared && typeof obj.geometry.dispose === 'function') {
       obj.geometry.dispose();
     }
