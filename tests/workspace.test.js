@@ -16,8 +16,11 @@ test('workspace keeps a single matching target for every static accessible refer
   for (const [, target] of html.matchAll(/\s(?:aria-controls|aria-labelledby|for)="([^"]+)"/g)) {
     assert.ok(ids.includes(target), target);
   }
+  const generated = read('src/ui/panels.js') + read('src/ui/inspector.js');
   for (const file of ['workspace.js', 'commands.js']) {
-    for (const [, id] of read('src/ui/' + file).matchAll(/byId\('([^']+)'\)/g)) assert.ok(ids.includes(id), id);
+    for (const [, id] of read('src/ui/' + file).matchAll(/byId\('([^']+)'\)/g)) {
+      assert.ok(ids.includes(id) || generated.includes('id="' + id + '"'), id);
+    }
   }
   assert.match(html, /<html lang="fr"/);
   assert.ok(html.includes('id="rt-status-text" role="status"'));
@@ -68,7 +71,13 @@ test('generated labels translate without altering product names or variable text
   }
 });
 
-test('commands search both languages and target the right view without toggling an open drawer', () => {
+test('commands search both languages and target the right view without toggling an open drawer', t => {
+  const prior = globalThis.document;
+  t.after(() => {
+    if (prior === undefined) delete globalThis.document;
+    else globalThis.document = prior;
+  });
+  globalThis.document = { getElementById: () => ({ focus() {}, querySelector: () => null }) };
   const store = { state: { locale: 'fr' }, scenarios: () => ({ A: {} }) };
   const actions = [];
   const commands = commandList({ store, openDrawer: id => actions.push(id), flyToView: id => actions.push(id) });
@@ -81,11 +90,17 @@ test('commands search both languages and target the right view without toggling 
   assert.ok(commands.some(cmd => cmd.label === 'Charger le scénario A'));
   assert.ok(commands.some(cmd => cmd.label === 'Enregistrer le scénario B'));
   assert.equal(actions.length, 0);
+  searchCommands(commands, 'sejour')[0].run();
+  searchCommands(commands, 'facades')[0].run();
+  store.state.openDrawer = 'kitchen';
+  searchCommands(commands, 'facades')[0].run();
+  assert.deepEqual(actions, ['sejour', 'kitchen']);
   store.state.locale = 'en';
   const en = commandList({ store });
   assert.equal(searchCommands(en, 'séjour')[0].label, 'Living room');
   assert.equal(historyLabel('Façades', 'en'), 'Fronts');
   assert.equal(historyLabel('Scénario C', 'en'), 'Scenario C');
+  assert.equal(historyLabel('Place piece', 'fr'), 'Placer le meuble');
   assert.equal(historyLabel('My custom name', 'en'), 'My custom name');
 });
 

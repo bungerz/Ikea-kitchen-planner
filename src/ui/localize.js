@@ -13,7 +13,7 @@ const labels = new Map(Object.entries({
   'Budget & Shopping BOM': 'Liste d’achats',
   'Scenarios & JSON Storage': 'Projet et fichiers',
   'Original Promoteur White & Chalk': 'Blanc promoteur et craie',
-  'Dulux · Light Beige / Linen (Ch. 1 & 2)': 'Dulux · Beige clair et lin (ch. 1 et 2)',
+  'Dulux · Light Beige & Linen (Ch. 1 & 2)': 'Dulux · Beige clair et lin (ch. 1 et 2)',
   'Dulux · Light Taupe (Ch. 3 Master)': 'Dulux · Taupe clair (ch. 3)',
   'Dulux · WC & Statement Accents': 'Dulux · WC et murs d’accent',
   'U-Kitchen · Doors, Worktop & Claustra': 'Cuisine en U · Façades, plan de travail et claustra',
@@ -48,25 +48,14 @@ const labels = new Map(Object.entries({
   '+ Bedside Nightstand': '+ Table de chevet', '+ IKEA STRANDMON / Lounge Chair': '+ Fauteuil IKEA STRANDMON',
   '+ Walnut Sideboard': '+ Buffet en noyer', '+ Potted Olive / Ficus Tree': '+ Olivier ou ficus en pot',
   '+ Woven Area Rug': '+ Tapis tissé', '+ Brass Arc Floor Lamp': '+ Lampadaire arqué en laiton',
-  'Arched brass floor mirror in ch3': 'Miroir cintré en laiton dans la chambre 3',
-  'Curved bouclé lounge chair in séjour': 'Fauteuil arrondi en bouclé dans le séjour',
-  'Fluted walnut sideboard 160x45x78 in séjour': 'Buffet rainuré en noyer 160 × 45 × 78 dans le séjour',
-  'Dressing vanity with mirror in ch3': 'Coiffeuse avec miroir dans la chambre 3',
-  'Pair of kitchen bar stools': 'Deux tabourets de cuisine',
-  'Designer oak bookcase 120x35x200 in ch2': 'Bibliothèque en chêne 120 × 35 × 200 dans la chambre 2',
-  'Round marble coffee table 85cm': 'Table basse ronde en marbre de 85 cm',
-  'Golden hour summer sunset': 'Coucher de soleil en été',
   'No prompted components yet — try a recipe above or drop a .glb file!': 'Aucune création enregistrée. Essayez un exemple.',
-  'Local CAD': 'Hors ligne', 'LLM Live': 'IA en ligne', 'Gemini Live': 'Gemini en ligne',
   '+ Spawn': '+ Placer',
-  '✨ LLM Modelising 3D…': 'Génération en ligne…', '✨ Modelising…': 'Génération…',
-  '✨ Modelise & Apply': 'Créer', 'Create': 'Créer',
   'ON': 'Oui', 'OFF': 'Non', 'Cutaway': 'Coupe', 'Plinth': 'Socle',
   'ULTRA': 'Ultra', 'HIGH': 'Élevée', 'FAST': 'Rapide', 'MOBILE': 'Mobile', 'BATTERY': 'Économie',
   '⊞ Grid': 'Grille', '⏹ Exit Path Tracing': 'Quitter le rendu', '✨ Photo Render (RT)': 'Lancer le rendu',
   '📷 Save PNG': 'Enregistrer en PNG', '⏳ Building BVH…': 'Préparation de la scène…',
   'Denoise: AI': 'Débruitage IA', 'Denoise: Off': 'Sans débruitage',
-  'Lamps: Auto': 'Lampes auto', 'Lamps: On': 'Lampes allumées', 'Lamps: Off': 'Lampes éteintes',
+  'Lamps: Auto': 'Lampes auto', 'Lamps: ON': 'Lampes allumées', 'Lamps: OFF': 'Lampes éteintes',
   'Render & Save Photo': 'Calculer et enregistrer', '📸 Render & Save Photo': 'Calculer et enregistrer',
   '⏳ Rendering photo…': 'Calcul en cours…', 'Compiling…': 'Compilation…',
   'AI Denoising…': 'Débruitage IA…', 'Ready (AI denoise failed, raw)': 'Rendu brut · échec du débruitage',
@@ -125,6 +114,20 @@ const bilingual = new Map([
   ['GLB en mémoire seulement · GLB only available in this tab', ['GLB en mémoire seulement', 'GLB only available in this tab']]
 ]);
 
+const english = new Map(Object.entries({
+  'Séjour (Dining #9 & Lounge #8)': 'Living room (dining #9 and lounge #8)',
+  'Chambre 3 (DCL #1 + 2 Sconces #2)': 'Main bedroom (DCL #1 and two sconces #2)',
+  'Salle de Bains': 'Bathroom', 'Entrée & Dégagement': 'Entry and hall',
+  'Blanc': 'White', 'Noir': 'Black', 'Chêne': 'Oak', 'Brun': 'Brown', 'Noyer': 'Walnut',
+  'Bouleau': 'Birch', 'Frêne': 'Ash', 'Effet': 'Concrete', 'Lin': 'Linen', 'Velours': 'Velvet',
+  'Cuir': 'Leather', 'Anthracite': 'Charcoal', 'Chêne blanchi': 'Whitewashed oak',
+  'Noyer brun': 'Brown walnut', 'Brun-noir': 'Black-brown', 'Blanc boisé': 'White wood',
+  'Bouleau massif': 'Solid birch', 'Chêne clair': 'Light oak', 'Placage Chêne': 'Oak veneer',
+  'Blanc cassé': 'Off-white', 'Chêne brun': 'Brown oak', 'Teinté Blanc': 'White stain',
+  'Gris foncé': 'Dark grey', 'Blanc Mat': 'Matte white', 'Beige doux': 'Soft beige',
+  'Noir + Laiton': 'Black + brass', 'Blanc + Laiton': 'White + brass'
+}));
+
 export function translateLabel(source, locale = 'fr') {
   const french = locale !== 'en';
   if (bilingual.has(source)) return bilingual.get(source)[french ? 0 : 1];
@@ -138,7 +141,7 @@ export function translateLabel(source, locale = 'fr') {
   if (/^GLB manquant · Missing GLB \(\d+\)$/.test(source)) {
     return source.replace('GLB manquant · Missing GLB', french ? 'GLB manquant' : 'Missing GLB');
   }
-  if (!french) return source;
+  if (!french) return english.get(source) ?? source;
   if (labels.has(source)) return labels.get(source);
   if (Object.hasOwn(finishDetails, source)) return finishDetails[source];
   return source
@@ -157,6 +160,8 @@ export function translateLabel(source, locale = 'fr') {
     .replace(/^Estimated Total: (.+ €) — Click to open Budget BOM$/, 'Total estimé · $1 · Ouvrir la liste d’achats')
     .replace(/^Duplicated (.+)$/, 'Copie de $1')
     .replace(/^Removed (.+)$/, 'Suppression de $1')
+    .replace(/^Added (.+) to (.+)$/, 'Ajout de $1 · $2')
+    .replace(/^Living Sofa → (.+)$/, 'Canapé du séjour → $1')
     .replace(/^Measured (.+)$/, 'Mesure · $1')
     .replace(/^Swapped → (.+)$/, 'Remplacé par $1')
     .replace(/^🎨 Painted (.+) → (.+)$/, 'Peinture · $1 → $2')
@@ -169,14 +174,14 @@ export function translateLabel(source, locale = 'fr') {
     .replace(/^Realtime AO & Bloom FX: (.+)$/, 'Effets en temps réel · $1');
 }
 
-// The translator never visits forms, data tables, editable fields, user asset
-// names or custom labels. The original source is cached per node to allow
+// Only known renderer labels are translated. Input values, asset names and
+// custom labels stay untouched. Original source is cached per node to allow
 // repeated locale changes, including when a renderer updates just its title.
 const roots = [
   '#room-jump-select', '#top-mode-hint', '#top-budget-pill', '#toast', '#drawer-title', '#layers-menu',
   '#mode-subbar', '#panel-catalog', '#panel-kitchen', '#panel-paint', '#season-grid', '#fixture-room-list',
   '#sun-sunrise-lbl', '#sun-sunset-lbl', '#sun-angles-val', '#btn-sun-play', '#btn-d65-toggle',
-  '#ai-mode-badge', '#btn-prompt-submit', '#prompt-examples', '#custom-lib-count', '#custom-lib-list',
+  '#custom-lib-count', '#custom-lib-list',
   '[data-scenario]', '#insp-title', '#insp-subtitle', '#insp-body', '#rt-hud'
 ].join(',');
 const original = new WeakMap();

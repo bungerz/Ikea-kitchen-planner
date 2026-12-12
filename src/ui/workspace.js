@@ -50,6 +50,7 @@ export function setWorkspaceLocale(locale) {
   }
   const canvas = byId('canvas-host').querySelector('canvas');
   canvas?.setAttribute('aria-label', byId('viewport').getAttribute('aria-label'));
+  byId('insp-refine-input')?.setAttribute('aria-label', fr() ? 'Modifier le meuble' : 'Refine the selected item');
   refreshDock();
 }
 
@@ -126,17 +127,19 @@ function preserveButtonFocus(event) {
 function syncControls(root) {
   const choices = [
     '.cam-mode-btn', '.scenario-btn', '.ext-btn', '.chaise-btn', '.bed-room-btn', '.bs-btn', '.cl-h-btn',
-    '.cl-f-btn', '.hw-btn', '.cov-btn', '[data-door-id]', '[data-ct-id]', '[data-paint-id]', '[data-paint-room]',
+    '.cl-f-btn', '[data-cl-h]', '[data-hw]', '.cov-btn', '[data-door-id]', '[data-ct-id]', '[data-paint-id]', '[data-paint-room]',
     '[data-insp-paint]', '[data-insp-cov]', '[data-insp-bed-model]', '[data-insp-bed-fin]', '[data-bed-model]',
     '[data-bed-fin]', '[data-sofa-model]', '[data-sofa-fab]', '[data-tb-model]', '[data-tb-fin]', '[data-sun-season]',
-    '[data-fix-style]', '[data-rt-prof]', '[data-brush-cov]', '[data-brush-paint]'
+    '[data-fix-style]', '[data-rt-prof]', '[data-brush-cov]', '[data-brush-paint]', '#sub-photo-grid', '#btn-d65-toggle'
   ].join(',');
   for (const el of root.querySelectorAll(choices)) {
     const pressed = el.matches('.studio-btn-active, .studio-card-active, [data-rt-prof].bg-amber-400, [data-brush-paint].scale-125');
     if (el.getAttribute('aria-pressed') !== String(pressed)) el.setAttribute('aria-pressed', pressed);
     if (el.title && !el.textContent.trim()) el.setAttribute('aria-label', el.title);
   }
-  byId('btn-theme').setAttribute('aria-pressed', document.documentElement.dataset.theme === 'dark');
+  const theme = byId('btn-theme');
+  theme.setAttribute('aria-pressed', document.documentElement.dataset.theme === 'dark');
+  theme.title = theme.getAttribute('aria-label');
   byId('insp-refine-input')?.setAttribute('aria-label', fr() ? 'Modifier le meuble' : 'Refine the selected item');
 }
 

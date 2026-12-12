@@ -442,7 +442,7 @@ kbd { font: 500 .8125rem var(--font-sans); color: var(--ui-muted); white-space: 
   line-height: 1.35;
 }
 .panel-content :is(.truncate, .whitespace-nowrap) { white-space: normal; text-overflow: clip; }
-.panel-content .grid > *, .panel-content .flex > :is(label, div, input, span) { min-width: 0; }
+.panel-content .grid > :not(button, .file-button), .panel-content .flex > :is(label, div, input, span) { min-width: 0; }
 .panel-content .grid > button, .panel-content button.flex-1 { overflow-wrap: anywhere; }
 .panel-content .text-red-600, #btn-reset-layout, [data-insp-action="del"] { color: var(--ui-error); }
 .panel-content :is(.text-amber-700, .text-amber-600, .text-emerald-600) { color: var(--ui-accent); }
@@ -707,7 +707,7 @@ dialog::backdrop { background: #10251e83; }
 }
 @container scene (max-width: 389px) {
   #mode-dock button { width: 16cqw; font-size: .75rem; }
-  #scene-dock:has(#workspace-tools:not(:empty)) #mode-dock button { width: 15cqw; }
+  #scene-dock:has(#workspace-tools > :not([hidden])) #mode-dock button { width: 15cqw; }
 }
 @container scene (max-height: 320px) {
   #mode-dock button, #scene-dock { min-height: 44px; height: auto; }

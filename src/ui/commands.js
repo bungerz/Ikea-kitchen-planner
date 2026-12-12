@@ -25,7 +25,10 @@ export function commandList({ store, openDrawer, flyToView, setToolMode }) {
   const panels = ['Studio', 'Studio'];
   const project = ['Projet', 'Project'];
 
-  const focusScene = () => byId('canvas-host').querySelector('canvas')?.focus({ preventScroll: true });
+  const focusScene = () => {
+    if (byId('viewport').inert) byId('sheet-handle').click();
+    byId('canvas-host').querySelector('canvas')?.focus({ preventScroll: true });
+  };
   const click = id => () => byId(id).click();
   const view = id => () => {
     flyToView(id);
@@ -89,14 +92,16 @@ export function commandList({ store, openDrawer, flyToView, setToolMode }) {
 
 const historyEnglish = new Map(Object.entries({
   'État initial': 'Initial design', Modification: 'Change', Réinitialisation: 'Reset',
-  Déplacement: 'Move', Rotation: 'Rotate', Copie: 'Duplicate', Suppression: 'Delete',
+  Déplacement: 'Move', Rotation: 'Rotate', Copie: 'Copy', Suppression: 'Delete',
   Création: 'Create', Mobilier: 'Furniture', Façades: 'Fronts', 'Plan de travail': 'Worktop',
   Poignées: 'Handles', Claustra: 'Screen', Crédence: 'Backsplash', Canapé: 'Sofa',
-  Peinture: 'Paint', Éclairage: 'Lighting', 'Comparaison A/B': 'Compare A/B', 'Repère A': 'Reference A'
+  Peinture: 'Paint', Éclairage: 'Lighting', 'Comparaison A/B': 'Compare A/B', 'Repère A': 'Reference A',
+  Achats: 'Shopping', 'Modifier le meuble': 'Edit piece', 'Placer le meuble': 'Place piece'
 }));
+const historyFrench = new Map([...historyEnglish].map(([fr, en]) => [en, fr]));
 
 export function historyLabel(label, locale) {
-  if (locale !== 'en') return label;
+  if (locale !== 'en') return historyFrench.get(label) ?? label;
   return historyEnglish.get(label) ?? label.replace(/^Scénario ([ABC])$/, 'Scenario $1');
 }
 
