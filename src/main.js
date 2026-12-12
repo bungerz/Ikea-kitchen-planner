@@ -667,6 +667,7 @@ function mountPhotography() {
       camera.position.set(...view.pos);
       camera.lookAt(controls.target);
       camera.updateMatrixWorld(true);
+      camModes.updateAutoHideWalls();
       if (sunset) {
         state.d65Override = false;
         state.sunHour = computeAmbillySun(state.sunSeason, state.sunHour).sunsetHour - 0.15;
@@ -713,6 +714,8 @@ async function toggleRayTracing() {
     return;
   }
 
+  sunPlaying = false;
+  document.getElementById('btn-sun-play').textContent = state.locale === 'fr' ? '▶ Lire' : '▶ Play';
   if (state.toolMode !== 'studio') setToolMode('studio', { silent: true });
   // Ensure Perspective camera for Path Tracing
   if (camModes.mode === 'plan2d') camModes.setMode('orbit');
@@ -1400,7 +1403,8 @@ function animate(now) {
   lastFrameTs = now;
 
   // Ambilly Solar Timelapse
-  if (sunPlaying && now - lastSunAnimTs > 45) {
+  const frozen = rayTracer?.photoActive;
+  if (!frozen && sunPlaying && now - lastSunAnimTs > 45) {
     lastSunAnimTs = now;
     state.sunHour += 0.08;
     if (state.sunHour > 22.5) state.sunHour = 5.5;
@@ -1408,8 +1412,8 @@ function animate(now) {
   }
 
   // Smooth Camera Tween
-  if (camTween) {
-    camTween.t = Math.min(1, camTween.t + 0.065);
+  if (!frozen && camTween) {
+    camTween.t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.min(1, camTween.t + dtSec * 4);
     const k = 1 - Math.pow(1 - camTween.t, 3);
     camera.position.lerpVectors(camTween.startPos, camTween.endPos, k);
     controls.target.lerpVectors(camTween.startTarget, camTween.endTarget, k);
@@ -1418,8 +1422,8 @@ function animate(now) {
     if (rtActive && rayTracer) rayTracer.notifyCameraChanged();
   }
 
-  const benchmarking = perfHud?.advance(now);
-  if (benchmarking || camModes.update(dtSec)) needsRender = true;
+  const benchmarking = !frozen && perfHud?.advance(now);
+  if (benchmarking || (!frozen && camModes.update(dtSec))) needsRender = true;
   display.frame(now, !rtActive && !benchmarking && needsRender);
 
   if (rtActive && rayTracer) {
