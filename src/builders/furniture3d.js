@@ -9,12 +9,14 @@ import {
 import { WOOD_FINISHES, SOFA_FABRICS } from '../catalogs/materials.js';
 import { getWoodPbrTextures, getFabricPbrTextures } from './textures.js';
 import { buildRichComponentMesh, buildGlbItemMesh } from './richComponent3d.js';
+import { getItemFootprint } from '../core/floorplan.js';
+import { upholsteryGeometry, withFurnitureLod } from './furnitureGeometry.js';
 import { clearGroupAndDispose } from '../core/dispose.js';
 
 /* =========================================================================
  * 3D FURNITURE, LIGHT FIXTURES & PARAMETRIC PROMPT-TO-3D BUILDERS
  * Every movable furniture mesh returns a Group with local origin on floor (y=0)
- * and userData.footprint = { w, d } for live wall-clearance HUD & selection!
+ * and userData.footprint = { w, d, offsetZ? } for live wall-clearance HUD & selection!
  * ========================================================================= */
 
 const sharedMatCache = new Map();
@@ -40,14 +42,17 @@ function makeWoodMat(finishKey = 'walnut', repX = 1, repY = 1) {
   return mat;
 }
 
-function makeFabricMat(hex = '#DDD4C6', roughness = 0.90, rep = 3) {
-  const key = `fab:${hex}:${roughness}:${rep}`;
+function makeFabricMat(hex = '#DDD4C6', roughness = 0.90, rep = 3, boucle = false) {
+  const key = `fab:${hex}:${roughness}:${rep}:${boucle}`;
   if (sharedMatCache.has(key)) return sharedMatCache.get(key);
-  const pbr = getFabricPbrTextures(hex, rep, rep);
-  const mat = new THREE.MeshStandardMaterial({
+  const pbr = getFabricPbrTextures(hex, rep, rep, boucle);
+  const mat = new THREE.MeshPhysicalMaterial({
+    sheen: boucle ? 0.42 : 0.18,
+    sheenColor: new THREE.Color(hex),
+    sheenRoughness: 0.86,
     map: pbr.map,
     normalMap: pbr.normalMap,
-    normalScale: new THREE.Vector2(0.45, 0.45),
+    normalScale: new THREE.Vector2().setScalar(boucle ? 0.74 : 0.45),
     color: '#FFFFFF',
     roughness,
     metalness: 0.0,
@@ -67,9 +72,10 @@ function addBox(parent, w, h, d, mat, x = 0, y = 0, z = 0, cast = true) {
   return m;
 }
 
-function addRoundedBox(parent, w, h, d, mat, x = 0, y = 0, z = 0, radius = 0.025, cast = true) {
+function addRoundedBox(parent, w, h, d, mat, x = 0, y = 0, z = 0, radius = 0.025, cast = true, soft = null) {
   const r = Math.min(radius, w * 0.42, h * 0.42, d * 0.42);
-  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), mat);
+  const geo = soft ? upholsteryGeometry(w, h, d, r, soft) : new RoundedBoxGeometry(w, h, d, 2, r);
+  const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
   m.castShadow = cast;
   m.receiveShadow = true;
@@ -108,36 +114,42 @@ export function buildIkeaBed(item) {
   // ---- Bed Frame Base ----
   const baseElevation = (def.style === 'modular-drawers' || def.style === 'shelf-headboard' || def.style === 'architectural-plinth') ? 0.04 : 0.14;
   const railH = fh - baseElevation;
-  addBox(g, W, railH, L - 0.06, frameMat, 0, baseElevation + railH / 2, 0.03);
+  const drawerInset = baseElevation < 0.10 ? 0.008 : 0;
+  addBox(g, W - 2 * drawerInset, railH, L - 0.06, frameMat, 0, baseElevation + railH / 2, 0.03);
 
   // Corner legs (if elevated)
   if (baseElevation >= 0.10) {
     const legMat = (def.style === 'birch-pillows' || def.style === 'classic-posts') ? frameMat : darkLegMat;
     [[-W / 2 + 0.06, -L / 2 + 0.08], [W / 2 - 0.06, -L / 2 + 0.08], [-W / 2 + 0.06, L / 2 - 0.08], [W / 2 - 0.06, L / 2 - 0.08]].forEach(([lx, lz]) => {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.018, baseElevation + 0.04, 10), legMat);
-      leg.position.set(lx, baseElevation / 2, lz);
+      leg.position.set(lx, baseElevation / 2 + 0.02, lz);
       leg.castShadow = true;
       g.add(leg);
     });
   } else {
     // Under-bed storage drawer seams for NORDLI / BRIMNES / TONSTAD
+    addBox(g, W - 0.14, baseElevation, L - 0.18, darkLegMat, 0, baseElevation / 2, 0);
     const seamMat = new THREE.MeshStandardMaterial({ color: '#78726A', roughness: 0.9 });
     for (const side of [-1, 1]) {
       for (const dz of [-0.55, 0.05, 0.65]) {
-        addBox(g, 0.008, railH * 0.78, 0.56, seamMat, side * (W / 2 + 0.002), baseElevation + railH / 2, dz, false);
+        addBox(g, 0.008, railH * 0.78, 0.56, seamMat, side * (W / 2 - 0.004), baseElevation + railH / 2, dz, false);
       }
     }
   }
 
   // ---- Signature Headboard per IKEA Model ----
-  const hbZ = -L / 2 + 0.04;
+  const headDepth = {
+    'curved-upholstered': 0.11, 'tufted-upholstered': 0.12, 'birch-pillows': 0.05,
+    'classic-posts': 0.065, 'metal-spindle': 0.064
+  }[def.style] ?? (isUpholstered ? 0.10 : 0.06);
+  const hbZ = -L / 2 + headDepth / 2;
   if (def.style === 'curved-upholstered') {
     // TUFJORD wrap-around curved wing headboard!
     addBox(g, W, hbH - 0.12, 0.11, frameMat, 0, 0.12 + (hbH - 0.12) / 2, hbZ);
     // Left & right angled curved wings
     for (const s of [-1, 1]) {
       const wing = new THREE.Mesh(new THREE.BoxGeometry(0.11, hbH - 0.14, 0.36), frameMat);
-      wing.position.set(s * (W / 2 - 0.03), 0.12 + (hbH - 0.14) / 2, hbZ + 0.16);
+      wing.position.set(s * (W / 2 - 0.094), 0.12 + (hbH - 0.14) / 2, hbZ + 0.16);
       wing.rotation.y = -s * 0.22;
       wing.castShadow = true;
       g.add(wing);
@@ -161,31 +173,31 @@ export function buildIkeaBed(item) {
     for (const s of [-0.42, 0.42]) {
       addBox(g, 0.72, 0.38, 0.10, pilMat, s, 0.80, hbZ + 0.075);
       // Two cognac leather hanging straps per cushion
-      addBox(g, 0.03, 0.16, 0.08, strapMat, s - 0.22, 1.02, hbZ + 0.03);
-      addBox(g, 0.03, 0.16, 0.08, strapMat, s + 0.22, 1.02, hbZ + 0.03);
+      addBox(g, 0.03, 0.16, 0.08, strapMat, s - 0.22, hbH - 0.08, hbZ + 0.03);
+      addBox(g, 0.03, 0.16, 0.08, strapMat, s + 0.22, hbH - 0.08, hbZ + 0.03);
     }
   } else if (def.style === 'shelf-headboard') {
     // BRIMNES deep storage headboard with side shelving niches
-    addBox(g, W, hbH, 0.28, frameMat, 0, hbH / 2, -L / 2 + 0.14);
+    addBox(g, W - 0.04, hbH, 0.28, frameMat, 0, hbH / 2, -L / 2 + 0.14);
     const nicheDark = new THREE.MeshStandardMaterial({ color: '#CFCBC2', roughness: 0.88 });
     for (const s of [-1, 1]) {
-      addBox(g, 0.02, 0.72, 0.22, nicheDark, s * (W / 2 + 0.002), 0.65, -L / 2 + 0.14, false);
+      addBox(g, 0.02, 0.72, 0.22, nicheDark, s * (W / 2 - 0.01), 0.65, -L / 2 + 0.14, false);
     }
   } else if (def.style === 'classic-posts') {
     // HEMNES corner posts + paneled headboard + low footboard
     addBox(g, W - 0.08, hbH - 0.18, 0.05, frameMat, 0, 0.18 + (hbH - 0.18) / 2, hbZ);
     addBox(g, W - 0.08, 0.42, 0.05, frameMat, 0, 0.36, L / 2 - 0.03);
     for (const s of [-1, 1]) {
-      addBox(g, 0.065, hbH + 0.04, 0.065, frameMat, s * (W / 2 - 0.03), (hbH + 0.04) / 2, hbZ);
-      addBox(g, 0.065, 0.64, 0.065, frameMat, s * (W / 2 - 0.03), 0.32, L / 2 - 0.03);
+      addBox(g, 0.065, hbH, 0.065, frameMat, s * (W / 2 - 0.0325), hbH / 2, hbZ);
+      addBox(g, 0.065, 0.64, 0.065, frameMat, s * (W / 2 - 0.0325), 0.32, L / 2 - 0.0325);
     }
   } else if (def.style === 'metal-spindle') {
     // SAGSTUA classic black/white metal spindle bed with brass ball finials
     for (const s of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, hbH, 10), frameMat);
-      post.position.set(s * (W / 2 - 0.03), hbH / 2, hbZ);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, hbH - 0.032, 10), frameMat);
+      post.position.set(s * (W / 2 - 0.032), (hbH - 0.032) / 2, hbZ);
       const finial = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 12), brassMat);
-      finial.position.set(s * (W / 2 - 0.03), hbH + 0.02, hbZ);
+      finial.position.set(s * (W / 2 - 0.032), hbH - 0.032, hbZ);
       g.add(post, finial);
     }
     addBox(g, W - 0.06, 0.028, 0.028, frameMat, 0, hbH - 0.04, hbZ);
@@ -209,9 +221,9 @@ export function buildIkeaBed(item) {
   const pillowMat = makeFabricMat('#FAF8F5', 0.90, 2);
 
   // Mattress, Plush Duvet, Folded Throw & Soft Rounded Pillows
-  addRoundedBox(g, matW, matH, matL, sheetMat, 0, matY, 0.02, 0.045);
-  addRoundedBox(g, matW + 0.06, 0.105, matL * 0.72, duvetMat, 0, matY + matH / 2 + 0.02, 0.28, 0.042);
-  addRoundedBox(g, matW + 0.08, 0.045, 0.50, throwMat, 0, matY + matH / 2 + 0.06, 0.70, 0.018);
+  addRoundedBox(g, matW, matH, matL, sheetMat, 0, matY, Math.min(0.02, (L - matL) / 2), 0.045);
+  addRoundedBox(g, Math.min(W, matW + 0.06), 0.105, matL * 0.72, duvetMat, 0, matY + matH / 2 + 0.02, 0.28, 0.042, true, 'linen');
+  addRoundedBox(g, Math.min(W, matW + 0.08), 0.045, 0.50, throwMat, 0, matY + matH / 2 + 0.06, 0.70, 0.018, true, 'linen');
 
   const pilY = matY + matH / 2 + 0.08;
   for (const px of [-0.40, 0.40]) {
@@ -240,7 +252,7 @@ export function buildIkeaSofa(item) {
   const seatH = def.seatH;
   const H = def.h;
 
-  const fabMat = makeFabricMat(fabObj.hex, fabObj.roughness, 5);
+  const fabMat = makeFabricMat(fabObj.hex, fabObj.roughness, 5, fabObj.id === 'boucle-creme');
   const accentPillowMat = makeFabricMat(
     fabObj.id === 'beige-lin' ? '#A88D73' : '#E7E0D4',
     0.92,
@@ -255,7 +267,7 @@ export function buildIkeaSofa(item) {
   const baseThick = seatH - legH - 0.14;
 
   addRoundedBox(g, W, baseThick, D, fabMat, 0, legH + baseThick / 2, 0, 0.02);
-  addRoundedBox(g, W, H - legH - 0.06, 0.18, fabMat, 0, legH + (H - legH - 0.06) / 2, -D / 2 + 0.09, 0.035);
+  addRoundedBox(g, W, H - legH, 0.18, fabMat, 0, legH + (H - legH) / 2, -D / 2 + 0.09, 0.035);
 
   const armH = def.style === 'wide-arm' ? 0.54 : def.style === 'low-modular' ? 0.56 : 0.62;
   addRoundedBox(g, armW, armH - legH, D - 0.04, fabMat, -W / 2 + armW / 2, legH + (armH - legH) / 2, 0.02, 0.032);
@@ -274,14 +286,15 @@ export function buildIkeaSofa(item) {
       addRoundedBox(g, segW + 0.04, baseThick, def.chaiseD - D, fabMat, cx, legH + baseThick / 2, D / 2 + (def.chaiseD - D) / 2, 0.02);
     }
 
-    addRoundedBox(g, segW - 0.025, 0.155, cDepth, fabMat, cx, seatH - 0.075, cZ, 0.045);
-    const backC = addRoundedBox(g, segW - 0.04, H - seatH + 0.08, 0.18, fabMat, cx, seatH + (H - seatH) / 2, -D / 2 + 0.25, 0.055);
+    addRoundedBox(g, segW - 0.025, 0.155, cDepth, fabMat, cx, seatH - 0.075, cZ, 0.045, true, 'seat');
+    const backC = addRoundedBox(g, segW - 0.04, H - seatH + 0.02, 0.18, fabMat, cx, seatH + (H - seatH) / 2 - 0.024, -D / 2 + 0.25, 0.055);
     backC.rotation.x = -0.16;
   }
 
-  const p1 = addRoundedBox(g, 0.42, 0.40, 0.14, accentPillowMat, -innerW / 2 + 0.24, seatH + 0.18, -D / 2 + 0.36, 0.055);
+  const pillowH = Math.min(0.40, H - seatH - 0.04);
+  const p1 = addRoundedBox(g, 0.42, pillowH, 0.14, accentPillowMat, -innerW / 2 + 0.24, seatH + pillowH / 2 - 0.02, -D / 2 + 0.36, 0.055);
   p1.rotation.set(-0.22, 0.25, 0.08);
-  const p2 = addRoundedBox(g, 0.42, 0.40, 0.14, accentPillowMat, innerW / 2 - 0.24, seatH + 0.18, -D / 2 + 0.36, 0.055);
+  const p2 = addRoundedBox(g, 0.42, pillowH, 0.14, accentPillowMat, innerW / 2 - 0.24, seatH + pillowH / 2 - 0.02, -D / 2 + 0.36, 0.055);
   p2.rotation.set(-0.22, -0.25, -0.08);
 
   const legPositions = [
@@ -299,8 +312,7 @@ export function buildIkeaSofa(item) {
     g.add(leg);
   }
 
-  const effD = chaise === 'none' ? D : def.chaiseD;
-  g.userData.footprint = { w: W, d: effD };
+  g.userData.footprint = getItemFootprint({ ...item, kind: 'sofa' });
   return g;
 }
 
@@ -311,11 +323,14 @@ export function buildIkeaSofa(item) {
 export function buildMobiliFiverTable(item) {
   const def = MOBILIFIVER_TABLES.find(t => t.id === item.modelId) || MOBILIFIVER_TABLES[0];
   const finishKey = item.finish || def.defaultFinish || 'walnut';
-  const extIdx = Math.max(0, Math.min(2, item.extensionStep || 0));
+  const extIdx = Math.max(0, Math.min(2, Math.trunc(item.extensionStep || 0)));
   const L = def.lengths[extIdx];
   const W = def.width;
   const H = def.height;
   const g = new THREE.Group();
+  const table = new THREE.Group();
+  table.name = 'table-without-chairs';
+  g.add(table);
 
   const woodMat = makeWoodMat(finishKey, 2.2, 1.2);
   const darkWoodMat = makeWoodMat(finishKey === 'walnut' ? 'walnut' : finishKey, 1, 1);
@@ -331,28 +346,28 @@ export function buildMobiliFiverTable(item) {
       const top = new THREE.Mesh(new THREE.CylinderGeometry(r, r, topT, 40), woodMat);
       top.position.y = topY;
       top.castShadow = true; top.receiveShadow = true;
-      g.add(top);
+      table.add(top);
     } else {
       const leafL = L - W;
-      addRoundedBox(g, leafL, topT, W, woodMat, 0, topY, 0, 0.008);
+      addRoundedBox(table, leafL, topT, W, woodMat, 0, topY, 0, 0.008);
       const endL = new THREE.Mesh(new THREE.CylinderGeometry(r, r, topT, 32), woodMat);
       endL.position.set(-leafL / 2, topY, 0);
       endL.castShadow = true; endL.receiveShadow = true;
       const endR = endL.clone();
       endR.position.x = leafL / 2;
-      g.add(endL, endR);
-      addBox(g, 0.004, topT + 0.002, W - 0.02, seamMat, -leafL / 2, topY, 0, false);
-      addBox(g, 0.004, topT + 0.002, W - 0.02, seamMat, leafL / 2, topY, 0, false);
+      table.add(endL, endR);
+      addBox(table, 0.004, topT, W - 0.02, seamMat, -leafL / 2, topY, 0, false);
+      addBox(table, 0.004, topT, W - 0.02, seamMat, leafL / 2, topY, 0, false);
     }
   } else {
-    addRoundedBox(g, L, topT, W, woodMat, 0, topY, 0, 0.008);
-    addBox(g, L - 0.14, 0.055, W - 0.14, darkWoodMat, 0, topY - 0.045, 0);
+    addRoundedBox(table, L, topT, W, woodMat, 0, topY, 0, 0.008);
+    addBox(table, L - 0.14, 0.055, W - 0.14, darkWoodMat, 0, topY - 0.045, 0);
     if (extIdx > 0) {
       const leafCount = extIdx;
       const leafSpan = (L - def.lengths[0]) / leafCount;
       for (let i = 0; i <= leafCount; i++) {
         const sx = -(L - def.lengths[0]) / 2 + i * leafSpan;
-        addBox(g, 0.004, topT + 0.002, W - 0.01, seamMat, sx, topY, 0, false);
+        addBox(table, 0.004, topT, W - 0.01, seamMat, sx, topY, 0, false);
       }
     }
   }
@@ -365,9 +380,9 @@ export function buildMobiliFiverTable(item) {
       strut.position.set(0, legH / 2, 0);
       strut.rotation.set(angY, 0, angZ);
       strut.castShadow = true;
-      g.add(strut);
+      table.add(strut);
     }
-    addRoundedBox(g, 0.72, 0.025, 0.44, blackSteel, 0, 0.0125, 0, 0.006);
+    addRoundedBox(table, 0.72, 0.025, 0.44, blackSteel, 0, 0.0125, 0, 0.006);
   } else if (def.style === 'round-oval') {
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2 + Math.PI / 4;
@@ -376,7 +391,7 @@ export function buildMobiliFiverTable(item) {
       leg.rotation.z = Math.cos(a) * 0.24;
       leg.rotation.x = -Math.sin(a) * 0.24;
       leg.castShadow = true;
-      g.add(leg);
+      table.add(leg);
     }
   } else if (def.style === 'evolution-angled') {
     for (const sx of [-1, 1]) {
@@ -385,18 +400,29 @@ export function buildMobiliFiverTable(item) {
         leg.position.set(sx * (L / 2 - 0.14), legH / 2, sz * (W / 2 - 0.11));
         leg.rotation.z = -sx * 0.09;
         leg.castShadow = true;
-        g.add(leg);
+        table.add(leg);
       }
     }
   } else {
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        addRoundedBox(g, 0.085, legH, 0.085, woodMat, sx * (L / 2 - 0.07), legH / 2, sz * (W / 2 - 0.07), 0.006);
+        addRoundedBox(table, 0.085, legH, 0.085, woodMat, sx * (L / 2 - 0.07), legH / 2, sz * (W / 2 - 0.07), 0.006);
       }
     }
   }
 
-  const chairPerSide = L >= 2.25 ? 3 : L >= 1.55 ? 2 : 2;
+  // Inclined legs must meet both the floor and the underside of the top.
+  for (const part of table.children) {
+    if (!part.rotation.x && !part.rotation.z) continue;
+    const geo = part.geometry;
+    geo.applyQuaternion(part.quaternion);
+    part.rotation.set(0, 0, 0);
+    geo.computeBoundingBox();
+    geo.scale(1, legH / (geo.boundingBox.max.y - geo.boundingBox.min.y), 1);
+    geo.computeBoundingBox();
+    geo.userData.inclinedLeg = true;
+  }
+  const chairPerSide = L >= 2.25 ? 3 : 2;
   const chairWood = makeWoodMat(finishKey === 'concrete' ? 'oak' : finishKey, 1, 1);
   const chairSeat = makeFabricMat('#E2D9CB', 0.90, 2);
 
@@ -432,7 +458,7 @@ export function buildMobiliFiverTable(item) {
     addChair( L / 2 + 0.22, 0, -Math.PI / 2);
   }
 
-  g.userData.footprint = { w: L + (extIdx >= 1 ? 0.50 : 0.10), d: W + 0.65 };
+  g.userData.footprint = getItemFootprint({ ...item, kind: 'diningTable' });
   return g;
 }
 
@@ -654,6 +680,7 @@ export function buildFurnitureItemMesh(item) {
   else if (item.kind === 'customGlb') group = buildGlbItemMesh(item);
   else group = buildGenericFurniture(item);
 
+  if (['bed', 'sofa', 'diningTable'].includes(item.kind)) group = withFurnitureLod(group);
   group.position.set(item.x, item.y || 0, item.z);
   group.rotation.y = item.rotY || 0;
   group.userData.uid = item.uid;

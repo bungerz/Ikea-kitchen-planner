@@ -12,6 +12,20 @@ import {
 
 const H = APARTMENT_DIMS.ceilingH; // 2.50 m
 
+// Project in metres so adjoining pieces share a grout origin regardless of the
+// slab size. Each PBR channel can reuse one texture per finish with repeat 1.
+function mapTileUV(mesh, width, height) {
+  const { position, normal, uv } = mesh.geometry.attributes;
+  const p = mesh.position;
+  for (let i = 0; i < position.count; i++) {
+    const x = p.x + position.getX(i), y = p.y + position.getY(i), z = p.z + position.getZ(i);
+    const nx = normal.getX(i), ny = normal.getY(i), nz = normal.getZ(i);
+    const u = nx ? -nx * z : (nz || 1) * x;
+    const v = ny ? -ny * z : y;
+    uv.setXY(i, u / width, v / height);
+  }
+}
+
 /**
  * Helper: creates a wall segment with rectangular openings (windows / doors)
  * along either X (horizontal E-W wall) or Z (vertical N-S wall).
@@ -295,7 +309,7 @@ export function buildApartmentShell(scene) {
    * - Egger Chêne du Nord Naturel (EL 2970) in Ch1, Ch2, Ch3
    * - Outdoor paving in Loggia
    * ===================================================================== */
-  const taupeTex = getTaupeTileTextures(9.5, 9.5);
+  const taupeTex = getTaupeTileTextures(1, 1);
   const taupeFloorMat = new THREE.MeshStandardMaterial({
     map: taupeTex.map,
     normalMap: taupeTex.normalMap,
@@ -306,23 +320,12 @@ export function buildApartmentShell(scene) {
     envMapIntensity: 0.42
   });
 
-  const oakCh3Tex = getOakLaminateTextures(4.5, 2.5);
+  const oakCh3Tex = getOakLaminateTextures(1, 1);
   const oakCh3Mat = new THREE.MeshStandardMaterial({
     map: oakCh3Tex.map,
     normalMap: oakCh3Tex.normalMap,
     normalScale: new THREE.Vector2(0.40, 0.40),
     roughnessMap: oakCh3Tex.roughnessMap,
-    roughness: 1.0,
-    metalness: 0.0,
-    envMapIntensity: 0.36
-  });
-
-  const oakCh12Tex = getOakLaminateTextures(2.4, 3.6);
-  const oakCh12Mat = new THREE.MeshStandardMaterial({
-    map: oakCh12Tex.map,
-    normalMap: oakCh12Tex.normalMap,
-    normalScale: new THREE.Vector2(0.40, 0.40),
-    roughnessMap: oakCh12Tex.roughnessMap,
     roughness: 1.0,
     metalness: 0.0,
     envMapIntensity: 0.36
@@ -342,6 +345,14 @@ export function buildApartmentShell(scene) {
     const w = maxX - minX, d = maxZ - minZ;
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, d), mat);
     m.position.set((minX + maxX) / 2, y - 0.07, (minZ + maxZ) / 2);
+    if (mat === taupeFloorMat) {
+      m.name = 'floor-4880309';
+      mapTileUV(m, 0.60, 0.60);
+    } else if (mat === oakCh3Mat) {
+      // Retain the master bedroom's existing pattern scale across bedrooms.
+      m.name = 'floor-EL2970';
+      mapTileUV(m, 5.56 / 4.5, 2.86 / 2.5);
+    }
     m.receiveShadow = true;
     root.add(m);
   };
@@ -352,8 +363,8 @@ export function buildApartmentShell(scene) {
   // Chambre 3 (Master Suite) Oak Laminate
   addFloorRect(0.20, 5.76, 0.20, 3.06, oakCh3Mat);
   // Chambre 2 & Chambre 1 Oak Laminate
-  addFloorRect(5.52, 8.28, 6.74, 11.02, oakCh12Mat);
-  addFloorRect(8.28, 11.16, 6.74, 11.02, oakCh12Mat);
+  addFloorRect(5.52, 8.28, 6.74, 11.02, oakCh3Mat);
+  addFloorRect(8.28, 11.16, 6.74, 11.02, oakCh3Mat);
   // Loggia Outdoor Terrace (slightly stepped down 2cm)
   addFloorRect(0.20, 5.34, 8.76, 11.16, loggiaFloorMat, -0.02);
 
@@ -724,8 +735,8 @@ function buildBathroomFixed(parent) {
   const g = new THREE.Group();
   const ceramicMat = new THREE.MeshStandardMaterial({ color: '#F9F9F7', roughness: 0.12, metalness: 0.02 });
   const chromeMat = new THREE.MeshStandardMaterial({ color: '#D4D8DC', roughness: 0.14, metalness: 0.94 });
-  const ktTex = getBathroomTileTextures('taupe', 3, 6);
-  const kdTex = getBathroomTileTextures('decor', 4.5, 6);
+  const ktTex = getBathroomTileTextures('taupe', 1, 1);
+  const kdTex = getBathroomTileTextures('decor', 1, 1);
   const kevinTaupeMat = new THREE.MeshStandardMaterial({
     map: ktTex.map, normalMap: ktTex.normalMap, normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: ktTex.roughnessMap, roughness: 1.0
   });
@@ -747,6 +758,10 @@ function buildBathroomFixed(parent) {
   const tubX = 7.40;
   const apron = new THREE.Mesh(new THREE.BoxGeometry(tubLen, tubH, 0.04), kevinTaupeMat);
   apron.position.set(tubX, tubH / 2, 3.14 + tubD);
+  for (const tile of [backDecor, sideL, sideR, apron]) {
+    tile.name = tile === backDecor ? 'wall-4880348' : 'wall-4880347';
+    mapTileUV(tile, 0.40, 0.25);
+  }
   const tubRim = new THREE.Mesh(new THREE.BoxGeometry(tubLen, 0.05, tubD), ceramicMat);
   tubRim.position.set(tubX, tubH, 3.14 + tubD / 2);
   const tubBasin = new THREE.Mesh(new THREE.BoxGeometry(tubLen - 0.14, tubH - 0.08, tubD - 0.14), new THREE.MeshStandardMaterial({ color: '#EAECEB', roughness: 0.16 }));

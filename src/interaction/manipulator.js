@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   clampAndSnapItemToRoom,
   detectRoomAt,
-  getRotatedHalfExtents
+  getFootprintBounds
 } from '../core/floorplan.js';
 import { TOOL_MODES, resolvePointerAction } from '../core/toolModes.js';
 import { clearGroupAndDispose } from '../core/dispose.js';
@@ -167,6 +167,7 @@ export class FurnitureManipulator {
   _findMovableRoot(obj) {
     let cur = obj;
     while (cur) {
+      if (!cur.visible) return null;
       if (cur.userData && cur.userData.movable && cur.userData.uid) return cur;
       cur = cur.parent;
     }
@@ -464,7 +465,7 @@ export class FurnitureManipulator {
     if (!item || !mesh) return null;
     const room = detectRoomAt(item.x, item.z);
     const fp = mesh.userData.footprint || { w: item.w || 1, d: item.d || 1 };
-    const { halfX, halfZ } = getRotatedHalfExtents(fp.w, fp.d, item.rotY || 0);
+    const bounds = getFootprintBounds(item, fp);
 
     if (!room) {
       return { roomName: 'Apartment', wCm: Math.round(fp.w * 100), dCm: Math.round(fp.d * 100), snappedWall };
@@ -473,14 +474,13 @@ export class FurnitureManipulator {
     return {
       roomName: room.shortName,
       roomBounds: b,
-      halfX,
-      halfZ,
+      ...bounds,
       wCm: Math.round(fp.w * 100),
       dCm: Math.round(fp.d * 100),
-      northCm: Math.max(0, Math.round((item.z - halfZ - b.minZ) * 100)),
-      southCm: Math.max(0, Math.round((b.maxZ - (item.z + halfZ)) * 100)),
-      westCm:  Math.max(0, Math.round((item.x - halfX - b.minX) * 100)),
-      eastCm:  Math.max(0, Math.round((b.maxX - (item.x + halfX)) * 100)),
+      northCm: Math.max(0, Math.round((bounds.minZ - b.minZ) * 100)),
+      southCm: Math.max(0, Math.round((b.maxZ - bounds.maxZ) * 100)),
+      westCm:  Math.max(0, Math.round((bounds.minX - b.minX) * 100)),
+      eastCm:  Math.max(0, Math.round((b.maxX - bounds.maxX) * 100)),
       snappedWall
     };
   }
@@ -511,10 +511,10 @@ export class FurnitureManipulator {
       this._dimOverlay.add(badge);
     };
 
-    addRay(item.x, item.z - cl.halfZ, item.x, b.minZ, cl.northCm);
-    addRay(item.x, item.z + cl.halfZ, item.x, b.maxZ, cl.southCm);
-    addRay(item.x - cl.halfX, item.z, b.minX, item.z, cl.westCm);
-    addRay(item.x + cl.halfX, item.z, b.maxX, item.z, cl.eastCm);
+    addRay(cl.centerX, cl.minZ, cl.centerX, b.minZ, cl.northCm);
+    addRay(cl.centerX, cl.maxZ, cl.centerX, b.maxZ, cl.southCm);
+    addRay(cl.minX, cl.centerZ, b.minX, cl.centerZ, cl.westCm);
+    addRay(cl.maxX, cl.centerZ, b.maxX, cl.centerZ, cl.eastCm);
 
     this._dimOverlay.visible = true;
   }
@@ -560,7 +560,10 @@ export class FurnitureManipulator {
     this._rotateHandle.position.set(0, 0.03, rd / 2 + 0.28);
     this._rotateHandle.visible = (mode === 'arrange');
 
-    this._selectionRing.position.set(mesh.position.x, 0, mesh.position.z);
+    const { centerX, centerZ } = getFootprintBounds({
+      x: mesh.position.x, z: mesh.position.z, rotY: mesh.rotation.y
+    }, fp);
+    this._selectionRing.position.set(centerX, 0, centerZ);
     this._selectionRing.rotation.y = mesh.rotation.y;
     this._selectionRing.visible = true;
   }

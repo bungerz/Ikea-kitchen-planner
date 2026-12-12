@@ -29,8 +29,7 @@ export function buildScene(scene, kitchen) {
 
   // Build Architectural Shell + Exact IKEA METOD Kitchen
   const apartmentShell = buildApartmentShell(scene);
-  const kitchenBuilder = new KitchenBuilder(scene);
-  kitchenBuilder.applyAll(kitchen);
+  const kitchenBuilder = new KitchenBuilder(scene, kitchen);
 
   const movableGroup = new THREE.Group();
   movableGroup.name = 'movable-furniture';

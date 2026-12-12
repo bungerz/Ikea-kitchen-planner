@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { cabinetFront, cabinetPull, worktopGeometry } from './kitchenGeometry.js';
 import { DOORS, COUNTERTOPS } from '../catalogs/materials.js';
 import { getCountertopPbrTextures, getBacksplashPbrTextures, getWoodPbrTextures } from './textures.js';
 import { clearGroupAndDispose } from '../core/dispose.js';
@@ -24,9 +25,12 @@ const HALF_WALL_Z = 5.42;
 const HALF_WALL_H = 1.20;
 const HALF_WALL_LEN = 2.50;
 const CEIL_Y = 2.50;
+const JOINT = 0.0025;
+const SINK = { x: 3.47, z: NORTH_Z + 0.31, w: 0.70, d: 0.40 };
+const HOB = { x: EAST_X - 0.31, z: 4.30, w: 0.48, d: 0.56 };
 
 export class KitchenBuilder {
-  constructor(scene) {
+  constructor(scene, initialState) {
     this.scene = scene;
     this.root = new THREE.Group();
     this.root.name = 'ikea-metod-kitchen';
@@ -40,7 +44,6 @@ export class KitchenBuilder {
 
     // Dynamic materials updated live on door / countertop / hardware / backsplash switch
     this.doorMat = new THREE.MeshPhysicalMaterial({ color: '#B2A593', roughness: 0.82, metalness: 0.0, envMapIntensity: 0.28 });
-    this.doorAccentMat = new THREE.MeshPhysicalMaterial({ color: '#948878', roughness: 0.86, metalness: 0.0 });
     this.doorGripMat = new THREE.MeshStandardMaterial({ color: '#7D7366', roughness: 0.44, metalness: 0.46 });
     this.plinthMat = new THREE.MeshStandardMaterial({ color: '#A19584', roughness: 0.86 });
     this.hardwareMat = new THREE.MeshStandardMaterial({ color: '#1E1F22', roughness: 0.34, metalness: 0.65 });
@@ -64,10 +67,15 @@ export class KitchenBuilder {
     };
 
     this._buildStaticStructure();
-    this.applyAll(this.currentState);
+    this.applyAll(initialState || this.currentState);
   }
 
   _regFront(spec) {
+    // All movable fronts use the same reveal, shared by adjacent modules.
+    if (spec.kind !== 'cover') {
+      spec.w -= JOINT;
+      spec.h -= JOINT;
+    }
     this.frontSpecs.push(spec);
   }
 
@@ -93,9 +101,20 @@ export class KitchenBuilder {
     this.root.add(fridge, fridgeSeam);
 
     // Base Carcass (3 x 60 cm = 180 cm: X = 2.57..4.37)
-    const northBase = new THREE.Mesh(new THREE.BoxGeometry(1.80, BASE_H, 0.58), revealDark);
-    northBase.position.set(3.47, baseY, NORTH_Z + 0.29);
-    northBase.castShadow = true; northBase.receiveShadow = true;
+    // Open the carcass down to the underside of the bowl. A single solid
+    // block here would cover the drain even with a cutout in the worktop.
+    const northBase = new THREE.Group();
+    northBase.name = 'sink-carcass';
+    const panel = (w, h, d, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), revealDark);
+      m.position.set(x, y, z);
+      m.castShadow = m.receiveShadow = true;
+      northBase.add(m);
+    };
+    panel(1.80, 0.018, 0.58, 3.47, PLINTH_H + 0.009, NORTH_Z + 0.29);
+    panel(1.80, BASE_H, 0.018, 3.47, baseY, NORTH_Z + 0.009);
+    for (const x of [2.579, 3.10, 3.84, 4.361]) panel(0.018, BASE_H, 0.58, x, baseY, NORTH_Z + 0.29);
+    panel(1.80, BASE_H, 0.012, 3.47, baseY, NORTH_Z + 0.574);
     const northPlinth = new THREE.Mesh(new THREE.BoxGeometry(2.40, PLINTH_H, 0.02), this.plinthMat);
     northPlinth.position.set(3.77, PLINTH_H / 2, NORTH_Z + 0.54);
     this.root.add(northBase, northPlinth);
@@ -103,12 +122,12 @@ export class KitchenBuilder {
     // 3x60 cm Base fronts (Drawers left, Sink drawers center, Drawers right)
     [2.87, 3.47, 4.07].forEach((cx, idx) => {
       if (idx === 1) {
-        this._regFront({ w: 0.594, h: 0.394, x: cx, y: PLINTH_H + 0.60, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
-        this._regFront({ w: 0.594, h: 0.394, x: cx, y: PLINTH_H + 0.20, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
+        this._regFront({ w: 0.60, h: 0.40, x: cx, y: PLINTH_H + 0.60, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
+        this._regFront({ w: 0.60, h: 0.40, x: cx, y: PLINTH_H + 0.20, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
       } else {
-        this._regFront({ w: 0.594, h: 0.194, x: cx, y: PLINTH_H + 0.70, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
-        this._regFront({ w: 0.594, h: 0.194, x: cx, y: PLINTH_H + 0.50, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
-        this._regFront({ w: 0.594, h: 0.394, x: cx, y: PLINTH_H + 0.20, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
+        this._regFront({ w: 0.60, h: 0.20, x: cx, y: PLINTH_H + 0.70, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
+        this._regFront({ w: 0.60, h: 0.20, x: cx, y: PLINTH_H + 0.50, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
+        this._regFront({ w: 0.60, h: 0.40, x: cx, y: PLINTH_H + 0.20, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
       }
     });
 
@@ -119,7 +138,7 @@ export class KitchenBuilder {
     this.root.add(northUpper);
     [2.87, 3.47, 4.07].forEach((cx, i) => {
       this._regFront({
-        w: 0.594, h: WALL_H - 0.006, x: cx, y: wallY, z: NORTH_Z + 0.37, rotY: 0, kind: 'wallDoor', gripEdge: 'bottom',
+        w: 0.60, h: WALL_H, x: cx, y: wallY, z: NORTH_Z + 0.37, rotY: 0, kind: 'wallDoor', gripEdge: 'bottom',
         handle: { dir: 'v', len: 0.14, ox: (i % 2 === 0 ? 1 : -1) * 0.24, oy: -0.32 }
       });
     });
@@ -131,9 +150,9 @@ export class KitchenBuilder {
     this.root.add(ovenCol);
 
     // Oven drawers below (y = 0.08..0.88)
-    this._regFront({ w: 0.594, h: 0.194, x: 4.67, y: PLINTH_H + 0.70, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
-    this._regFront({ w: 0.594, h: 0.194, x: 4.67, y: PLINTH_H + 0.50, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
-    this._regFront({ w: 0.594, h: 0.394, x: 4.67, y: PLINTH_H + 0.20, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
+    this._regFront({ w: 0.60, h: 0.20, x: 4.67, y: PLINTH_H + 0.70, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
+    this._regFront({ w: 0.60, h: 0.20, x: 4.67, y: PLINTH_H + 0.50, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
+    this._regFront({ w: 0.60, h: 0.40, x: 4.67, y: PLINTH_H + 0.20, z: NORTH_Z + 0.59, rotY: 0, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
     // Built-in Oven (y = 0.90..1.48)
     const ovenFace = new THREE.Mesh(new THREE.BoxGeometry(0.585, 0.57, 0.025), glassBlack);
     ovenFace.position.set(4.67, 1.19, NORTH_Z + 0.595);
@@ -141,35 +160,35 @@ export class KitchenBuilder {
     ovenHandle.position.set(4.67, 1.38, NORTH_Z + 0.625);
     this.root.add(ovenFace, ovenHandle);
     // Upper cabinet above oven (y = 1.48..2.40)
-    this._regFront({ w: 0.594, h: WALL_H - 0.006, x: 4.67, y: wallY, z: NORTH_Z + 0.59, rotY: 0, kind: 'wallDoor', gripEdge: 'bottom', handle: { dir: 'v', len: 0.14, ox: -0.24, oy: -0.32 } });
+    this._regFront({ w: 0.60, h: WALL_H, x: 4.67, y: wallY, z: NORTH_Z + 0.59, rotY: 0, kind: 'wallDoor', gripEdge: 'bottom', handle: { dir: 'v', len: 0.14, ox: -0.24, oy: -0.32 } });
 
     // Recessed Corner Tall Pantry (TMA #7: former placard integrated at X = 4.97..5.48!)
     const cornerTall = new THREE.Mesh(new THREE.BoxGeometry(0.50, 2.32, 0.64), revealDark);
     cornerTall.position.set(5.22, PLINTH_H + 1.16, NORTH_Z + 0.32);
     this.root.add(cornerTall);
-    this._regFront({ w: 0.494, h: 2.31, x: 5.22, y: PLINTH_H + 1.16, z: NORTH_Z + 0.65, rotY: 0, kind: 'door', gripEdge: 'none', handle: { dir: 'v', len: 0.16, ox: -0.19, oy: 0.0 } });
+    this._regFront({ w: 0.50, h: 2.32, x: 5.22, y: PLINTH_H + 1.16, z: NORTH_Z + 0.65, rotY: 0, kind: 'door', gripEdge: 'none', handle: { dir: 'v', len: 0.16, ox: -0.19, oy: 0.0 } });
 
     /* ---- 2. EAST WALL RUN (X = 5.48, facing West -X, Z = 3.80..5.37) ---- */
-    const eastBase = new THREE.Mesh(new THREE.BoxGeometry(0.58, BASE_H, 1.57), revealDark);
-    eastBase.position.set(EAST_X - 0.29, baseY, 3.80 + 1.57 / 2);
+    const eastBase = new THREE.Mesh(new THREE.BoxGeometry(0.58, BASE_H - 0.045, 1.57), revealDark);
+    eastBase.position.set(EAST_X - 0.29, baseY - 0.0225, 3.80 + 1.57 / 2);
     eastBase.castShadow = true; eastBase.receiveShadow = true;
     const eastPlinth = new THREE.Mesh(new THREE.BoxGeometry(0.02, PLINTH_H, 0.96), this.plinthMat);
     eastPlinth.position.set(EAST_X - 0.54, PLINTH_H / 2, 4.28);
     this.root.add(eastBase, eastPlinth);
 
     // 20cm pull-out (Z=3.80..4.00) + 60cm induction drawers (Z=4.00..4.60)
-    this._regFront({ w: 0.194, h: 0.794, x: EAST_X - 0.59, y: baseY, z: 3.90, rotY: -Math.PI / 2, kind: 'door', gripEdge: 'top', handle: { dir: 'h', oy: 0.32 } });
-    this._regFront({ w: 0.594, h: 0.194, x: EAST_X - 0.59, y: PLINTH_H + 0.70, z: 4.30, rotY: -Math.PI / 2, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
-    this._regFront({ w: 0.594, h: 0.194, x: EAST_X - 0.59, y: PLINTH_H + 0.50, z: 4.30, rotY: -Math.PI / 2, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
-    this._regFront({ w: 0.594, h: 0.394, x: EAST_X - 0.59, y: PLINTH_H + 0.20, z: 4.30, rotY: -Math.PI / 2, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
+    this._regFront({ w: 0.20, h: 0.80, x: EAST_X - 0.59, y: baseY, z: 3.90, rotY: -Math.PI / 2, kind: 'door', gripEdge: 'top', handle: { dir: 'h', oy: 0.32 } });
+    this._regFront({ w: 0.60, h: 0.20, x: EAST_X - 0.59, y: PLINTH_H + 0.70, z: 4.30, rotY: -Math.PI / 2, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
+    this._regFront({ w: 0.60, h: 0.20, x: EAST_X - 0.59, y: PLINTH_H + 0.50, z: 4.30, rotY: -Math.PI / 2, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
+    this._regFront({ w: 0.60, h: 0.40, x: EAST_X - 0.59, y: PLINTH_H + 0.20, z: 4.30, rotY: -Math.PI / 2, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
 
     // East Upper Wall Cabinets (2 x 60 cm = 120 cm: Z = 4.00..5.20) + Integrated Hood
     const eastUpper = new THREE.Mesh(new THREE.BoxGeometry(0.36, WALL_H, 1.36), revealDark);
     eastUpper.position.set(EAST_X - 0.18, wallY, 4.68);
     eastUpper.castShadow = true; eastUpper.receiveShadow = true;
     this.root.add(eastUpper);
-    this._regFront({ w: 0.594, h: WALL_H - 0.006, x: EAST_X - 0.37, y: wallY, z: 4.30, rotY: -Math.PI / 2, kind: 'wallDoor', gripEdge: 'bottom', handle: { dir: 'v', len: 0.14, ox: 0.24, oy: -0.32 } });
-    this._regFront({ w: 0.594, h: WALL_H - 0.006, x: EAST_X - 0.37, y: wallY, z: 4.90, rotY: -Math.PI / 2, kind: 'wallDoor', gripEdge: 'bottom', handle: { dir: 'v', len: 0.14, ox: 0.24, oy: -0.32 } });
+    this._regFront({ w: 0.60, h: WALL_H, x: EAST_X - 0.37, y: wallY, z: 4.30, rotY: -Math.PI / 2, kind: 'wallDoor', gripEdge: 'bottom', handle: { dir: 'v', len: 0.14, ox: 0.24, oy: -0.32 } });
+    this._regFront({ w: 0.60, h: WALL_H, x: EAST_X - 0.37, y: wallY, z: 4.90, rotY: -Math.PI / 2, kind: 'wallDoor', gripEdge: 'bottom', handle: { dir: 'v', len: 0.14, ox: 0.24, oy: -0.32 } });
 
     // Under-cabinet warm LED strips (North & East runs)
     const ledNorth = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.01, 0.018), this.underCabLedMat);
@@ -193,12 +212,12 @@ export class KitchenBuilder {
     penPlinth.position.set(3.94, PLINTH_H / 2, 4.84);
     this.root.add(penBase, penPlinth);
 
-    // Peninsula fronts facing into kitchen (rotY = Math.PI): corner door (64) + 60 drawers + 60 drawers
-    this._regFront({ w: 0.62, h: 0.794, x: 4.55, y: baseY, z: 4.78, rotY: Math.PI, kind: 'door', gripEdge: 'top', handle: { dir: 'v', len: 0.14, ox: 0.24, oy: 0.24 } });
-    [3.92, 3.31].forEach((cx) => {
-      this._regFront({ w: 0.594, h: 0.194, x: cx, y: PLINTH_H + 0.70, z: 4.78, rotY: Math.PI, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
-      this._regFront({ w: 0.594, h: 0.194, x: cx, y: PLINTH_H + 0.50, z: 4.78, rotY: Math.PI, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
-      this._regFront({ w: 0.594, h: 0.394, x: cx, y: PLINTH_H + 0.20, z: 4.78, rotY: Math.PI, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
+    // Peninsula fronts facing into kitchen (rotY = Math.PI): 70 cm return + 2 × 60 cm drawers span the 190 cm carcass
+    this._regFront({ w: 0.70, h: 0.80, x: 4.54, y: baseY, z: 4.78, rotY: Math.PI, kind: 'door', gripEdge: 'top', handle: { dir: 'v', len: 0.14, ox: 0.24, oy: 0.24 } });
+    [3.89, 3.29].forEach((cx) => {
+      this._regFront({ w: 0.60, h: 0.20, x: cx, y: PLINTH_H + 0.70, z: 4.78, rotY: Math.PI, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
+      this._regFront({ w: 0.60, h: 0.20, x: cx, y: PLINTH_H + 0.50, z: 4.78, rotY: Math.PI, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.04 } });
+      this._regFront({ w: 0.60, h: 0.40, x: cx, y: PLINTH_H + 0.20, z: 4.78, rotY: Math.PI, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
     });
     // Left exposed cover panel of peninsula (facing West -X)
     this._regFront({ w: 0.60, h: 0.875, x: 2.985, y: 0.44, z: 5.08, rotY: -Math.PI / 2, kind: 'cover', gripEdge: 'none', handle: null });
@@ -215,20 +234,23 @@ export class KitchenBuilder {
     // True recessed stainless steel sink basin (opening cut cleanly into North worktop at X = 3.12..3.82, Z = 3.24..3.64!)
     const sinkMat = new THREE.MeshStandardMaterial({ color: '#AEB4BA', roughness: 0.24, metalness: 0.88 });
     const sinkDarkMat = new THREE.MeshStandardMaterial({ color: '#7D848B', roughness: 0.30, metalness: 0.85 });
-    const sW = 0.70, sD = 0.40, sDepth = 0.18, sWall = 0.012;
-    const sCx = 3.47, sCz = NORTH_Z + 0.31;
-    const sTopY = CAB_TOP + 0.012;
+    const { w: sW, d: sD, x: sCx, z: sCz } = SINK;
+    const sDepth = 0.18, sWall = 0.012;
+    const sTopY = 0;
+    this.appliances = new THREE.Group();
+    this.appliances.name = 'worktop-appliances';
+    this.root.add(this.appliances);
 
     const sinkGroup = new THREE.Group();
     // Thin brushed rim flange flush with worktop
     const rimBack  = new THREE.Mesh(new THREE.BoxGeometry(sW + 0.04, 0.008, 0.02), steelMat);
-    rimBack.position.set(sCx, CAB_TOP + 0.031, sCz - sD / 2 - 0.01);
+    rimBack.position.set(sCx, 0.004, sCz - sD / 2 - 0.01);
     const rimFront = new THREE.Mesh(new THREE.BoxGeometry(sW + 0.04, 0.008, 0.02), steelMat);
-    rimFront.position.set(sCx, CAB_TOP + 0.031, sCz + sD / 2 + 0.01);
+    rimFront.position.set(sCx, 0.004, sCz + sD / 2 + 0.01);
     const rimL = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.008, sD), steelMat);
-    rimL.position.set(sCx - sW / 2 - 0.01, CAB_TOP + 0.031, sCz);
+    rimL.position.set(sCx - sW / 2 - 0.01, 0.004, sCz);
     const rimR = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.008, sD), steelMat);
-    rimR.position.set(sCx + sW / 2 + 0.01, CAB_TOP + 0.031, sCz);
+    rimR.position.set(sCx + sW / 2 + 0.01, 0.004, sCz);
 
     // Recessed basin interior (bottom + 4 walls descending into sink base cabinet!)
     const sBottom = new THREE.Mesh(new THREE.BoxGeometry(sW, sWall, sD), sinkDarkMat);
@@ -244,28 +266,38 @@ export class KitchenBuilder {
     const sWallE = new THREE.Mesh(new THREE.BoxGeometry(sWall, sDepth, sD), sinkMat);
     sWallE.position.set(sCx + sW / 2, sTopY - sDepth / 2, sCz);
     sinkGroup.add(rimBack, rimFront, rimL, rimR, sBottom, sDrain, sWallN, sWallS, sWallW, sWallE);
-    this.root.add(sinkGroup);
+    sBottom.name = 'sink-bottom';
+    sDrain.name = 'sink-drain';
+    rimFront.name = 'sink-rim';
+    this.appliances.add(sinkGroup);
 
     // Gooseneck faucet
     const faucetBase = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.04, 14), this.faucetMat);
-    faucetBase.position.set(3.47, CAB_TOP + 0.05, NORTH_Z + 0.065);
+    faucetBase.position.set(3.47, 0.020, NORTH_Z + 0.065);
     const faucetStem = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.26, 12), this.faucetMat);
-    faucetStem.position.set(3.47, CAB_TOP + 0.18, NORTH_Z + 0.065);
+    faucetStem.position.set(3.47, 0.15, NORTH_Z + 0.065);
     const faucetArch = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.011, 10, 20, Math.PI), this.faucetMat);
     faucetArch.rotation.y = Math.PI / 2;
-    faucetArch.position.set(3.47, CAB_TOP + 0.31, NORTH_Z + 0.153);
-    this.root.add(faucetBase, faucetStem, faucetArch);
+    faucetArch.position.set(3.47, 0.28, NORTH_Z + 0.153);
+    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, 0.048, 12), this.faucetMat);
+    spout.position.set(3.47, 0.256, NORTH_Z + 0.241);
+    const lever = new THREE.Mesh(new RoundedBoxGeometry(0.064, 0.008, 0.014, 1, 0.003), this.faucetMat);
+    lever.position.set(3.50, 0.057, NORTH_Z + 0.065);
+    this.appliances.add(faucetBase, faucetStem, faucetArch, spout, lever);
 
     // 4-Zone Black Induction Cooktop on East Worktop (X = 5.16, Z = 4.30)
     const cooktop = new THREE.Mesh(new RoundedBoxGeometry(0.50, 0.010, 0.58, 2, 0.003), glassBlack);
-    cooktop.position.set(EAST_X - 0.31, CAB_TOP + 0.034, 4.30);
-    this.root.add(cooktop);
+    cooktop.name = 'hob-glass';
+    cooktop.position.set(HOB.x, 0.005, HOB.z);
+    const hobBody = new THREE.Mesh(new THREE.BoxGeometry(HOB.w - 0.004, 0.045, HOB.d - 0.004), revealDark);
+    hobBody.position.set(HOB.x, -0.0225, HOB.z);
+    this.appliances.add(cooktop, hobBody);
     const ringMat = new THREE.MeshBasicMaterial({ color: '#6E7278' });
     [[-0.12, -0.14], [0.11, -0.14], [-0.12, 0.14], [0.11, 0.14]].forEach(([dx, dz]) => {
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.068, 0.074, 24), ringMat);
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(EAST_X - 0.31 + dx, CAB_TOP + 0.040, 4.30 + dz);
-      this.root.add(ring);
+      ring.position.set(HOB.x + dx, 0.0105, HOB.z + dz);
+      this.appliances.add(ring);
     });
 
     // Tag kitchen meshes for 3D point-and-edit navigation
@@ -284,54 +316,26 @@ export class KitchenBuilder {
       g.position.set(s.x, s.y, s.z);
       g.rotation.y = s.rotY;
 
-      // Beveled RoundedBoxGeometry door slab (catches realistic micro-highlights on edges!)
-      const slabGeo = new RoundedBoxGeometry(s.w, s.h, thick, 2, 0.0025);
+      const slabGeo = cabinetFront(s, p, thick);
       const slab = new THREE.Mesh(slabGeo, this.doorMat);
       slab.castShadow = true;
       slab.receiveShadow = true;
       slab.userData.clickableKitchen = true;
       g.add(slab);
 
-      // Authentic IKEA profile moldings
-      if ((p === 'bodbyn' || p === 'stensund') && s.kind !== 'cover') {
-        const rail = Math.min(0.055, s.h * 0.22);
-        const stile = Math.min(0.055, s.w * 0.20);
-        const insetW = s.w - stile * 2;
-        const insetH = s.h - rail * 2;
-        if (insetW > 0.06 && insetH > 0.05) {
-          const recess = new THREE.Mesh(new THREE.BoxGeometry(insetW, insetH, 0.004), this.doorAccentMat);
-          recess.position.z = thick / 2 + 0.001;
-          recess.userData.clickableKitchen = true;
-          g.add(recess);
-          if (p === 'stensund') {
-            const grooves = Math.max(2, Math.floor(insetW / 0.055));
-            for (let i = 1; i < grooves; i++) {
-              const gx = -insetW / 2 + (insetW * i) / grooves;
-              const groove = new THREE.Mesh(new THREE.BoxGeometry(0.003, insetH - 0.008, 0.003), this.doorMat);
-              groove.position.set(gx, 0, thick / 2 + 0.0025);
-              g.add(groove);
-            }
-          }
-        }
-      } else if (p === 'upplov' && s.gripEdge !== 'none') {
+      if (p === 'upplov' && s.gripEdge !== 'none') {
         const gy = s.gripEdge === 'top' ? s.h / 2 - 0.008 : -s.h / 2 + 0.008;
         const grip = new THREE.Mesh(new THREE.BoxGeometry(s.w - 0.004, 0.014, thick + 0.004), this.doorGripMat);
         grip.position.set(0, gy, 0.002);
         g.add(grip);
-      } else if (p === 'voxtorp' && s.gripEdge !== 'none') {
-        const gy = s.gripEdge === 'top' ? s.h / 2 - 0.018 : -s.h / 2 + 0.018;
-        const jPull = new THREE.Mesh(new THREE.BoxGeometry(s.w - 0.01, 0.022, 0.005), this.doorAccentMat);
-        jPull.position.set(0, gy, thick / 2 + 0.001);
-        g.add(jPull);
       }
 
       // External handles (automatically hidden for integrated handle doors like UPPLÖV / VOXTORP)
       if (s.handle && !doorDef.integratedHandle) {
         const hLen = s.handle.len || 0.15;
-        const bar = s.handle.dir === 'h'
-          ? new THREE.Mesh(new RoundedBoxGeometry(hLen, 0.011, 0.024, 2, 0.003), this.hardwareMat)
-          : new THREE.Mesh(new RoundedBoxGeometry(0.011, hLen, 0.024, 2, 0.003), this.hardwareMat);
-        bar.position.set(s.handle.ox || 0, s.handle.oy || 0, thick / 2 + 0.014);
+        const bar = new THREE.Mesh(cabinetPull(hLen, s.handle.dir === 'h'), this.hardwareMat);
+        bar.position.set(s.handle.ox || 0, s.handle.oy || 0, thick / 2);
+        bar.userData.clickableKitchen = true;
         g.add(bar);
       }
 
@@ -342,28 +346,18 @@ export class KitchenBuilder {
   _rebuildCountertops(ctDef) {
     clearGroupAndDispose(this.countertopGroup);
     const t = (ctDef.thicknessCm || 2.8) / 100;
-    const cy = CAB_TOP + t / 2;
-    const bevel = 0.003;
-
-    const addSlab = (w, d, cx, cz) => {
-      const m = new THREE.Mesh(new RoundedBoxGeometry(w, t, d, 2, bevel), this.countertopMat);
-      m.position.set(cx, cy, cz);
-      m.castShadow = true;
-      m.receiveShadow = true;
+    this.appliances.position.y = CAB_TOP + t;
+    const addSlab = (name, w, d, cx, cz, opening) => {
+      const m = new THREE.Mesh(worktopGeometry(w, d, t, cx, cz, opening), this.countertopMat);
+      m.name = name;
+      m.position.set(cx, CAB_TOP, cz);
+      m.castShadow = m.receiveShadow = true;
       m.userData.clickableKitchen = true;
       this.countertopGroup.add(m);
     };
-
-    // Worktop 1: North Sink Run (183 x 63.5 cm) split cleanly around the recessed 70 x 40 cm sink cutout!
-    // Run X: 2.558..4.382, Z: 3.13..3.765 | Sink opening X: 3.12..3.82, Z: 3.24..3.64
-    addSlab(0.562, 0.635, 2.839, NORTH_Z + 0.318); // Left of sink
-    addSlab(0.562, 0.635, 4.101, NORTH_Z + 0.318); // Right of sink
-    addSlab(0.704, 0.112, 3.470, NORTH_Z + 0.056); // Behind sink (faucet deck)
-    addSlab(0.704, 0.125, 3.470, NORTH_Z + 0.573); // Front rail of sink
-
-    // Worktop 2: East Cooktop Run + South Peninsula
-    addSlab(0.635, 0.94, EAST_X - 0.318, 3.80 + 0.47);
-    addSlab(2.50, 0.635, EAST_X - 1.25, 5.06);
+    addSlab('worktop-north', 1.824, 0.635, 3.47, NORTH_Z + 0.318, SINK);
+    addSlab('worktop-east', 0.635, 0.94, EAST_X - 0.318, 4.27, HOB);
+    addSlab('worktop-peninsula', 2.50, 0.635, EAST_X - 1.25, 5.06);
   }
 
   _rebuildClaustra(heightMode, finishKey) {
@@ -425,8 +419,6 @@ export class KitchenBuilder {
     this.doorMat.envMapIntensity = def.materialParams.envMapIntensity;
     this.doorMat.needsUpdate = true;
 
-    const c = new THREE.Color(def.hex).multiplyScalar(0.84);
-    this.doorAccentMat.color.copy(c);
     this.plinthMat.color.set(def.plinthHex || def.hex);
     if (def.gripHex) this.doorGripMat.color.set(def.gripHex);
 

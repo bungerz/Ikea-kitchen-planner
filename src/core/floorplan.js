@@ -5,7 +5,7 @@
  * Pure JS (zero DOM/WebGL dependency) so Node unit tests verify every rule!
  * ========================================================================= */
 
-import { ROOMS, APARTMENT_DIMS } from '../catalogs/furniture.js';
+import { ROOMS, APARTMENT_DIMS, IKEA_BEDS, IKEA_SOFAS, MOBILIFIVER_TABLES } from '../catalogs/furniture.js';
 
 export { ROOMS, APARTMENT_DIMS };
 
@@ -173,6 +173,51 @@ export function getRotatedHalfExtents(w, d, rotY = 0) {
   };
 }
 
+// Keep the v2 anchor (centre of the sofa body) even if a chaise extends towards
+// local +Z. This conservative rectangle includes the space beside the chaise.
+export function getItemFootprint(item) {
+  switch (item.kind) {
+    case 'bed': {
+      const def = IKEA_BEDS.find(b => b.id === item.modelId) || IKEA_BEDS[0];
+      return { w: def.outerW, d: def.outerL };
+    }
+    case 'sofa': {
+      const def = IKEA_SOFAS.find(s => s.id === item.modelId) || IKEA_SOFAS[0];
+      const side = item.chaise ?? def.defaultChaise;
+      const d = def.supportsChaise && (side === 'left' || side === 'right') ? def.chaiseD : def.d;
+      return { w: def.w, d, offsetZ: (d - def.d) / 2 };
+    }
+    case 'diningTable': {
+      const def = MOBILIFIVER_TABLES.find(t => t.id === item.modelId) || MOBILIFIVER_TABLES[0];
+      const step = Math.max(0, Math.min(2, Math.trunc(item.extensionStep || 0)));
+      // Chair centres are 22 cm from the tabletop and the seat is 42 cm deep.
+      return { w: def.lengths[step] + (step ? 0.86 : 0), d: def.width + 0.86 };
+    }
+    case 'customGlb': {
+      const s = item.scaleFactor || 1;
+      return { w: (item.w || 0.8) * s, d: (item.d || 0.6) * s };
+    }
+    case 'customParametric':
+      return { w: item.spec?.w || item.w || 1.2, d: item.spec?.d || item.d || 0.45 };
+    default:
+      return { w: item.w || 1, d: item.d || 0.5 };
+  }
+}
+
+export function getFootprintBounds(item, footprint = getItemFootprint(item)) {
+  const { w, d, offsetX = 0, offsetZ = 0 } = footprint;
+  const { x = 0, z = 0, rotY = 0 } = item;
+  const { halfX, halfZ } = getRotatedHalfExtents(w, d, rotY);
+  const cos = Math.cos(rotY), sin = Math.sin(rotY);
+  const centerX = x + offsetX * cos + offsetZ * sin;
+  const centerZ = z - offsetX * sin + offsetZ * cos;
+  return {
+    centerX, centerZ, halfX, halfZ,
+    minX: centerX - halfX, maxX: centerX + halfX,
+    minZ: centerZ - halfZ, maxZ: centerZ + halfZ
+  };
+}
+
 /**
  * Applies optional 5cm grid snap, magnetic wall snapping (within snapWallDist),
  * room boundary clamping, and fixed kitchen/closet obstacle collision prevention.
@@ -190,13 +235,16 @@ export function clampAndSnapItemToRoom(
     nz = Math.round(nz / gridStep) * gridStep;
   }
 
-  const { halfX, halfZ } = getRotatedHalfExtents(footprint.w, footprint.d, rotY);
+  const { centerX: dx, centerZ: dz, halfX, halfZ } = getFootprintBounds({ rotY }, footprint);
   const isRug = kind === 'rug';
   const room = detectRoomAt(nx, nz);
 
   let snappedWall = null;
 
   if (room && preventCollisions) {
+    // Clamp the envelope, then return the original body anchor to the editor.
+    nx += dx;
+    nz += dz;
     const b = room.bounds;
     const margin = 0.015;
     const minCenterX = b.minX + halfX + margin;
@@ -243,6 +291,8 @@ export function clampAndSnapItemToRoom(
         }
       }
     }
+    nx -= dx;
+    nz -= dz;
   } else {
     // Fallback soft outer apartment envelope
     nx = Math.max(0.32, Math.min(APARTMENT_DIMS.totalW - 0.32, nx));
@@ -266,12 +316,7 @@ export function checkDoorSwingCollisions(items, getFootprint) {
   for (const door of DOOR_SWINGS) {
     for (const item of items) {
       if (item.kind === 'rug' || (item.y && item.y > 2.05)) continue;
-      const fp = getFootprint(item);
-      const { halfX, halfZ } = getRotatedHalfExtents(fp.w, fp.d, item.rotY || 0);
-      const minX = item.x - halfX;
-      const maxX = item.x + halfX;
-      const minZ = item.z - halfZ;
-      const maxZ = item.z + halfZ;
+      const { minX, maxX, minZ, maxZ } = getFootprintBounds(item, getFootprint(item));
 
       // Closest point on item AABB to door hinge
       const cx = Math.max(minX, Math.min(door.hx, maxX));
@@ -310,16 +355,15 @@ export function evaluateErgonomics(items, getFootprint) {
 
   for (const item of items) {
     if (item.kind === 'rug') continue;
-    const fp = getFootprint(item);
-    const { halfX, halfZ } = getRotatedHalfExtents(fp.w, fp.d, item.rotY || 0);
+    const { minX, maxX, minZ, maxZ } = getFootprintBounds(item, getFootprint(item));
     const room = detectRoomAt(item.x, item.z);
 
     // 1. Extended dining table chair clearance (< 80 cm to west/south/north walls)
     if (item.kind === 'diningTable' && room) {
       const b = room.bounds;
       const clearances = [
-        { side: 'West', cm: Math.round((item.x - halfX - b.minX) * 100) },
-        { side: 'South', cm: Math.round((b.maxZ - (item.z + halfZ)) * 100) }
+        { side: 'West', cm: Math.round((minX - b.minX) * 100) },
+        { side: 'South', cm: Math.round((b.maxZ - maxZ) * 100) }
       ];
       for (const c of clearances) {
         if (c.cm < 75) {
@@ -339,10 +383,10 @@ export function evaluateErgonomics(items, getFootprint) {
       const fx = Math.sin(item.rotY || 0);
       const fz = Math.cos(item.rotY || 0);
       let footClearCm = 999;
-      if (fz > 0.7) footClearCm = Math.round((b.maxZ - (item.z + halfZ)) * 100);
-      else if (fz < -0.7) footClearCm = Math.round((item.z - halfZ - b.minZ) * 100);
-      else if (fx > 0.7) footClearCm = Math.round((b.maxX - (item.x + halfX)) * 100);
-      else if (fx < -0.7) footClearCm = Math.round((item.x - halfX - b.minX) * 100);
+      if (fz > 0.7) footClearCm = Math.round((b.maxZ - maxZ) * 100);
+      else if (fz < -0.7) footClearCm = Math.round((minZ - b.minZ) * 100);
+      else if (fx > 0.7) footClearCm = Math.round((b.maxX - maxX) * 100);
+      else if (fx < -0.7) footClearCm = Math.round((minX - b.minX) * 100);
 
       if (footClearCm < 60) {
         warnings.push({
@@ -357,8 +401,8 @@ export function evaluateErgonomics(items, getFootprint) {
     for (const pt of TMA_TECHNICAL_POINTS) {
       if (pt.kind === 'sconce' || pt.kind === 'plumbing') continue;
       if (pt.room !== item.room) continue;
-      const inX = pt.x >= item.x - halfX - 0.06 && pt.x <= item.x + halfX + 0.06;
-      const inZ = pt.z >= item.z - halfZ - 0.06 && pt.z <= item.z + halfZ + 0.06;
+      const inX = pt.x >= minX - 0.06 && pt.x <= maxX + 0.06;
+      const inZ = pt.z >= minZ - 0.06 && pt.z <= maxZ + 0.06;
       const itemH = item.h || (item.kind === 'wardrobe' ? 2.36 : 0.85);
       if (inX && inZ && pt.y <= itemH && item.kind !== 'tvUnit' && item.kind !== 'nightstand' && item.kind !== 'desk') {
         occludedOutlets.push({

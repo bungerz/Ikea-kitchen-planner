@@ -75,9 +75,24 @@ function hexToRgb(hex) {
 
 const IS_MOBILE_DEVICE = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile|SM-F/i.test(navigator.userAgent || '');
 
+// Decode before filtering, then encode once. The short LUTs avoid pow() per
+// texel and keep the manual Android mip chain, including NPOT wall tiles.
+const linear16 = Uint16Array.from({ length: 256 }, (_, i) => {
+  const c = i / 255;
+  return Math.round(65535 * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+});
+const encoded = Uint8Array.from({ length: 65536 }, (_, i) => {
+  const c = i / 65535;
+  return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+});
+
+function averageSrgb(a, b, c, d) {
+  return encoded[(linear16[a] + linear16[b] + linear16[c] + linear16[d] + 2) >> 2];
+}
+
 /**
  * Builds a WebGL2-compliant DataTexture with an explicit pure-JS box-filtered mipmap pyramid
- * down to 1×1 (zero extra <canvas> allocations, < 1 ms per texture).
+ * down to 1×1 without allocating extra canvases.
  * Completely bypasses gl.generateMipmap() on immutable SRGB8_ALPHA8 textures (Three.js r181
  * Android Chrome / ANGLE driver bug #32246 where mip levels > 0 read corrupted blue/black VRAM).
  */
@@ -110,9 +125,9 @@ export function buildSrgbDataTexture(canvas, { repX = 1, repY = 1, wrap = true }
         const i01 = (sy1 * pw + sx0) * 4;
         const i11 = (sy1 * pw + sx1) * 4;
         const di = (y * nw + x) * 4;
-        next[di]     = (prev[i00]     + prev[i10]     + prev[i01]     + prev[i11]     + 2) >> 2;
-        next[di + 1] = (prev[i00 + 1] + prev[i10 + 1] + prev[i01 + 1] + prev[i11 + 1] + 2) >> 2;
-        next[di + 2] = (prev[i00 + 2] + prev[i10 + 2] + prev[i01 + 2] + prev[i11 + 2] + 2) >> 2;
+        next[di]     = averageSrgb(prev[i00], prev[i10], prev[i01], prev[i11]);
+        next[di + 1] = averageSrgb(prev[i00 + 1], prev[i10 + 1], prev[i01 + 1], prev[i11 + 1]);
+        next[di + 2] = averageSrgb(prev[i00 + 2], prev[i10 + 2], prev[i01 + 2], prev[i11 + 2]);
         next[di + 3] = (prev[i00 + 3] + prev[i10 + 3] + prev[i01 + 3] + prev[i11 + 3] + 2) >> 2;
       }
     }
@@ -496,8 +511,8 @@ export function getWoodTexture(finishKey = 'walnut', repX = 1, repY = 1) {
 /**
  * 6. Woven Upholstery / Linen / Rug Fabric PBR Bundle
  */
-export function getFabricPbrTextures(hex = '#DDD4C6', repX = 4, repY = 4) {
-  const key = `fabPbr:${hex}:${repX}:${repY}`;
+export function getFabricPbrTextures(hex = '#DDD4C6', repX = 4, repY = 4, boucle = false) {
+  const key = `fabPbr:${hex}:${repX}:${repY}:${boucle}`;
   if (texCache.has(key)) return texCache.get(key);
   const [r, g, b] = hexToRgb(hex);
   const size = 128;
@@ -513,14 +528,14 @@ export function getFabricPbrTextures(hex = '#DDD4C6', repX = 4, repY = 4) {
       const pIdx = y * size + x;
       const idx = pIdx * 4;
       const isWarp = ((x % 4 < 2) ^ (y % 4 < 2));
-      const weave = isWarp ? 6 : -6;
+      const weave = boucle ? (fbm(x * 0.26, y * 0.26, 3) - 0.5) * 52 : (isWarp ? 6 : -6);
       const n = (fbm(x * 0.08, y * 0.08, 2) - 0.5) * 12;
       const d = weave + n;
       img.data[idx]     = clampByte(r + d);
       img.data[idx + 1] = clampByte(g + d);
       img.data[idx + 2] = clampByte(b + d);
       img.data[idx + 3] = 255;
-      hBuf[pIdx] = (isWarp ? 0.68 : 0.36) + (n / 48);
+      hBuf[pIdx] = (boucle ? 0.5 + weave / 42 : (isWarp ? 0.68 : 0.36)) + (n / 48);
     }
   }
   ctx.putImageData(img, 0, 0);
