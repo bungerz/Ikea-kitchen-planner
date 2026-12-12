@@ -14,7 +14,7 @@ import {
   QUICK_ADD_ITEMS
 } from '../catalogs/furniture.js';
 import { SEASON_PRESETS, formatHour } from '../environment/ambillySun.js';
-import { loadAiConfig } from '../promptStudio.js';
+import { loadAiConfig } from '../ai/config.js';
 import { loadScenarios } from '../core/state.js';
 import { computeRoomWallAreaM2 } from '../core/floorplan.js';
 import { computeApartmentBudget } from '../core/budget.js';
