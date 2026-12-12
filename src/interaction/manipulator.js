@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import {
-  clampAndSnapItemToRoom,
+  getItemFootprint,
   detectRoomAt,
   getFootprintBounds
 } from '../core/floorplan.js';
 import { TOOL_MODES, resolvePointerAction } from '../core/toolModes.js';
 import { clearGroupAndDispose } from '../core/dispose.js';
+import { selectionEnvelope, translateSelection, rotateSelection } from './selection.js';
+import { attachObjectList } from './selectionControls.js';
 
 /* =========================================================================
  * MODE-AWARE DIRECT 3D FURNITURE MANIPULATOR & PAINT BRUSH PICKER
@@ -78,6 +80,8 @@ export class FurnitureManipulator {
     this.isBlocked = isBlocked || (() => false);
 
     this.selectedUid = null;
+    this._selection = [];
+    this._gesture = null;
     this.snapEnabled = true;
     this.wallSnapEnabled = true;
     this.snapStep = 0.05;
@@ -86,15 +90,10 @@ export class FurnitureManipulator {
     this._ndc = new THREE.Vector2();
     this._floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this._hitPoint = new THREE.Vector3();
-    this._dragOffset = new THREE.Vector3();
+    this._dragStart = new THREE.Vector3();
 
     this._pointerDownPos = { x: 0, y: 0 };
     this._pointerDownBtn = 0;
-    this._isDragging = false;
-    this._isRotating = false;
-    this._dragMoved = false;
-    this._dragMesh = null;
-    this._dragItem = null;
 
     // Wall hover highlight state for Paint mode
     this._hoveredWallMat = null;
@@ -107,6 +106,9 @@ export class FurnitureManipulator {
     this._selectionRing.userData.hideInRT = true;
     this._initReusableRing();
     this.scene.add(this._selectionRing);
+    this._memberRings = new THREE.Group();
+    this._memberRings.userData.hideInRT = true;
+    this.scene.add(this._memberRings);
 
     // On-canvas 3D floor dimension arrows + cm badges
     this._dimOverlay = new THREE.Group();
@@ -244,6 +246,9 @@ export class FurnitureManipulator {
   }
 
   syncToolMode(mode) {
+    this._cancelGesture();
+    this._pointerId = null;
+    this._refreshObjectList?.(mode, this._selection.length);
     if (mode !== 'paint') this.clearWallHover();
     const def = TOOL_MODES[mode] || TOOL_MODES.navigate;
     this.dom.style.cursor = def.cursor;
@@ -251,128 +256,167 @@ export class FurnitureManipulator {
     this._rotateHandle.visible = (mode === 'arrange');
     if (mode === 'studio' || mode === 'measure' || mode === 'paint') {
       this._selectionRing.visible = false;
+      this._memberRings.visible = false;
       this._dimOverlay.visible = false;
     } else if (this.selectedUid) {
       this.updateSelectionVisual();
+      this._refreshClearance();
     }
   }
 
-  _bindEvents() {
-    this.dom.addEventListener('pointerdown', (e) => {
-      if (this.isBlocked()) return;
-      this._pointerDownPos = { x: e.clientX, y: e.clientY };
-      this._pointerDownBtn = e.pointerType === 'mouse' ? e.button : 0;
-      this._dragMoved = false;
+  get selectedUids() {
+    return this._selection.slice();
+  }
 
-      const mode = this.getToolMode();
-      if (this._pointerDownBtn !== 0) return; // Right/middle drag ALWAYS orbits!
+  attachSelectionControls(toolbar, arrange) {
+    if (!toolbar || this._refreshObjectList) return;
+    this._refreshObjectList = attachObjectList(toolbar, this, arrange);
+    this._refreshObjectList(this.getToolMode(), this._selection.length);
+  }
 
-      // Check Rotate Handle first (only active in Arrange mode)
-      if (mode === 'arrange' && this._pickRotateHandle(e)) {
-        const action = resolvePointerAction({ mode, phase: 'pointerdown', button: 0, hitKind: 'rotateHandle' });
-        if (action === 'rotate-furniture') {
-          const mesh = this.movableGroup.children.find(m => m.userData.uid === this.selectedUid);
-          const item = this.getItems().find(it => it.uid === this.selectedUid);
-          if (mesh && item) {
-            this._isRotating = true;
-            this._dragMesh = mesh;
-            this._dragItem = item;
-            this.getControls().enabled = false;
-            this.dom.style.cursor = 'alias';
-            this.dom.setPointerCapture?.(e.pointerId);
-            return;
-          }
-        }
-      }
+  _capture() {
+    const items = this.getItems();
+    const entries = [];
+    for (const uid of this._selection) {
+      const item = items.find(it => it.uid === uid);
+      const mesh = this.movableGroup.children.find(m => m.userData.uid === uid);
+      if (!item || !mesh) continue;
+      const pose = { x: item.x, z: item.z, rotY: item.rotY || 0, room: item.room };
+      entries.push({ pose, item, mesh, footprint: mesh.userData.footprint || getItemFootprint(item) });
+    }
+    return entries;
+  }
 
-      // Check Furniture Drag (ONLY triggers in Arrange mode — NEVER in Navigate!)
-      if (mode === 'arrange') {
-        const hitRoot = this._pickMovable(e);
-        const action = resolvePointerAction({
-          mode,
-          phase: 'pointerdown',
-          button: 0,
-          hitKind: hitRoot ? 'movable' : 'none'
-        });
-        if (action === 'drag-furniture' && hitRoot) {
-          const uid = hitRoot.userData.uid;
-          if (this.selectedUid !== uid) this.select(uid);
-          if (this._intersectFloor(e)) {
-            this._isDragging = true;
-            this._dragMesh = hitRoot;
-            this._dragItem = this.getItems().find(it => it.uid === uid) || null;
-            this._dragOffset.set(
-              hitRoot.position.x - this._hitPoint.x,
-              0,
-              hitRoot.position.z - this._hitPoint.z
-            );
-            this.getControls().enabled = false;
-            this.dom.style.cursor = 'grabbing';
-            this.dom.setPointerCapture?.(e.pointerId);
-          }
-        }
-      }
+  _refreshClearance(wall = null) {
+    const entries = this._capture();
+    const active = entries.at(-1);
+    if (!active) return null;
+    const { item, mesh } = active;
+    const cl = this.computeClearance(item, mesh, wall, entries);
+    this._updateDimensionArrows(item, mesh, cl);
+    this.onLiveClearance?.(cl);
+    return cl;
+  }
+
+  _apply(entries, transform, restore = false) {
+    if (!transform) return false;
+    let changed = false;
+    transform.poses.forEach(({ x, z, rotY, room }, i) => {
+      const { item, mesh } = entries[i];
+      if (item.x === x && item.z === z && (item.rotY || 0) === rotY && !restore) return;
+      changed = true;
+      item.x = mesh.position.x = x;
+      item.z = mesh.position.z = z;
+      item.rotY = mesh.rotation.y = rotY;
+      item.room = restore ? room : (detectRoomAt(x, z)?.id || item.room);
     });
+    if (changed) {
+      this.updateSelectionVisual();
+      this._refreshClearance(transform.snappedWall);
+      this.onTransformLive?.();
+    }
+    return changed;
+  }
 
-    this.dom.addEventListener('pointermove', (e) => {
-      if (this.isBlocked()) return;
-      const mode = this.getToolMode();
+  _step(action, transform) {
+    if (this._gesture || this.isBlocked() || !['arrange', 'navigate'].includes(this.getToolMode())) return false;
+    const entries = this._capture();
+    if (!entries.length || !this._apply(entries, transform(entries))) return false;
+    this.onTransformEnd?.(entries.at(-1).item, action);
+    return true;
+  }
 
-      if (this._isRotating && this._dragMesh && this._dragItem) {
-        if (this._intersectFloor(e)) {
-          this._dragMoved = true;
-          const dx = this._hitPoint.x - this._dragMesh.position.x;
-          const dz = this._hitPoint.z - this._dragMesh.position.z;
-          let angle = Math.atan2(dx, dz);
-          if (!e.altKey) {
-            const step = Math.PI / 12;
-            angle = Math.round(angle / step) * step;
-          }
-          this._dragMesh.rotation.y = angle;
-          this._dragItem.rotY = angle;
-          this.updateSelectionVisual();
-          const cl = this.computeClearance(this._dragItem, this._dragMesh);
-          this._updateDimensionArrows(this._dragItem, this._dragMesh, cl);
-          this.onLiveClearance?.(cl);
-          this.onTransformLive?.();
-        }
+  nudgeSelected(dx, dz) {
+    return Number.isFinite(dx) && Number.isFinite(dz) &&
+      this._step('move', entries => translateSelection(entries, dx, dz));
+  }
+
+  rotateSelected(radians) {
+    return Number.isFinite(radians) && this._step('rotate', entries => rotateSelection(entries, radians));
+  }
+
+  _releaseGesture() {
+    const { pointerId, controls, enabled } = this._gesture;
+    this._gesture = null;
+    if (!this.isBlocked() && controls === this.getControls()) controls.enabled = enabled;
+    this.dom.style.cursor = (TOOL_MODES[this.getToolMode()] || TOOL_MODES.navigate).cursor;
+    if (this.dom.hasPointerCapture?.(pointerId)) this.dom.releasePointerCapture(pointerId);
+  }
+
+  _cancelGesture() {
+    if (!this._gesture) return;
+    const { entries, moved } = this._gesture;
+    this._releaseGesture();
+    this._pointerId = null;
+    if (moved) this._apply(entries, { poses: entries.map(entry => entry.pose) }, true);
+  }
+
+  _bindEvents() {
+    this.dom.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && this._gesture) {
+        e.preventDefault();
+        this._cancelGesture();
         return;
       }
+      if (!this.selectedUid || this.getToolMode() !== 'arrange' || this.isBlocked() || e.ctrlKey || e.metaKey || e.altKey) return;
+      const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (!direction) return;
+      e.preventDefault();
+      const step = e.shiftKey ? 0.01 : this.snapStep;
+      this.nudgeSelected(direction[0] * step, direction[1] * step);
+    });
+    this.dom.addEventListener('pointerdown', e => {
+      if (this.isBlocked() || this._gesture || e.isPrimary === false) return;
+      this._pointerId = e.pointerId;
+      this._pointerDownPos = { x: e.clientX, y: e.clientY };
+      this._pointerDownBtn = e.pointerType === 'mouse' ? e.button : 0;
+      const mode = this.getToolMode();
+      if (this._pointerDownBtn !== 0 || mode !== 'arrange' || e.shiftKey) return;
+      const rotate = this._pickRotateHandle(e);
+      const hit = rotate ? null : this._pickMovable(e);
+      const action = resolvePointerAction({
+        mode, phase: 'pointerdown', button: 0, hitKind: rotate ? 'rotateHandle' : hit ? 'movable' : 'none'
+      });
+      if (action !== 'rotate-furniture' && action !== 'drag-furniture') return;
+      if (hit && !this._selection.includes(hit.userData.uid)) this.select(hit.userData.uid);
+      if (!this._intersectFloor(e)) return;
+      this._dragStart.copy(this._hitPoint);
+      const entries = this._capture();
+      if (!entries.length) return;
+      const controls = this.getControls();
+      this._gesture = { entries, controls, enabled: controls.enabled, rotate, pointerId: e.pointerId, moved: false };
+      controls.enabled = false;
+      this.dom.style.cursor = rotate ? 'alias' : 'grabbing';
+      this.dom.setPointerCapture?.(e.pointerId);
+    }, true);
 
-      if (this._isDragging && this._dragMesh && this._dragItem) {
-        const dx = e.clientX - this._pointerDownPos.x;
-        const dy = e.clientY - this._pointerDownPos.y;
-        if (Math.hypot(dx, dy) > 4) this._dragMoved = true;
-
-        if (this._intersectFloor(e)) {
-          const rawX = this._hitPoint.x + this._dragOffset.x;
-          const rawZ = this._hitPoint.z + this._dragOffset.z;
-          const fp = this._dragMesh.userData.footprint || { w: this._dragItem.w || 1, d: this._dragItem.d || 1 };
-
-          const snapped = clampAndSnapItemToRoom(
-            { x: rawX, z: rawZ, rotY: this._dragItem.rotY || 0, kind: this._dragItem.kind },
-            fp,
-            {
-              gridSnap: this.snapEnabled && !e.altKey,
-              gridStep: this.snapStep,
-              wallSnap: this.wallSnapEnabled && !e.altKey,
-              wallSnapDist: 0.12,
-              preventCollisions: !e.shiftKey
-            }
-          );
-
-          this._dragMesh.position.x = snapped.x;
-          this._dragMesh.position.z = snapped.z;
-          this._dragItem.x = snapped.x;
-          this._dragItem.z = snapped.z;
-          if (snapped.room) this._dragItem.room = snapped.room.id;
-
-          this.updateSelectionVisual();
-          const cl = this.computeClearance(this._dragItem, this._dragMesh, snapped.snappedWall);
-          this._updateDimensionArrows(this._dragItem, this._dragMesh, cl);
-          this.onLiveClearance?.(cl);
-          this.onTransformLive?.();
+    this.dom.addEventListener('pointermove', e => {
+      if (this.isBlocked()) return this._cancelGesture();
+      const mode = this.getToolMode();
+      if (this._gesture) {
+        const { entries, rotate, pointerId } = this._gesture;
+        if (pointerId !== e.pointerId) return;
+        const distance = Math.hypot(e.clientX - this._pointerDownPos.x, e.clientY - this._pointerDownPos.y);
+        if (!this._gesture.moved && distance < 5) return;
+        if (!this._intersectFloor(e)) return;
+        let transform;
+        if (rotate) {
+          const { centerX, centerZ } = selectionEnvelope(entries);
+          const angle = p => Math.atan2(p.x - centerX, p.z - centerZ);
+          const start = entries.length === 1 ? entries[0].pose.rotY : 0;
+          const target = start + angle(this._hitPoint) - angle(this._dragStart);
+          const step = Math.PI / 12;
+          transform = rotateSelection(entries, (e.altKey ? target : Math.round(target / step) * step) - start);
+        } else {
+          transform = translateSelection(entries, this._hitPoint.x - this._dragStart.x, this._hitPoint.z - this._dragStart.z, {
+            gridSnap: this.snapEnabled && !e.altKey,
+            gridStep: this.snapStep,
+            wallSnap: this.wallSnapEnabled && !e.altKey,
+            wallSnapDist: 0.12,
+            preventCollisions: !e.shiftKey
+          });
         }
+        if (this._apply(entries, transform)) this._gesture.moved = true;
         return;
       }
 
@@ -398,26 +442,19 @@ export class FurnitureManipulator {
       }
     });
 
-    const finishDrag = (e) => {
+    const finishDrag = e => {
+      if (this._pointerId !== e.pointerId) return;
+      this._pointerId = null;
+      if (this.isBlocked()) return this._cancelGesture();
       const mode = this.getToolMode();
-
-      if (this._isDragging || this._isRotating) {
-        const moved = this._dragMoved;
-        const item = this._dragItem;
-        this._isDragging = false;
-        this._isRotating = false;
-        this._dragMesh = null;
-        this._dragItem = null;
-        this.getControls().enabled = true;
-        this.dom.style.cursor = (TOOL_MODES[mode] || TOOL_MODES.navigate).cursor;
-        try { this.dom.releasePointerCapture?.(e.pointerId); } catch (_) {}
-        if (moved && item) {
-          this.onTransformEnd?.(item);
-        }
+      if (this._gesture) {
+        const { entries, moved, rotate } = this._gesture;
+        this._releaseGesture();
+        if (moved && entries.some(({ item, pose }) =>
+          item.x !== pose.x || item.z !== pose.z || (item.rotY || 0) !== pose.rotY
+        )) this.onTransformEnd?.(entries.at(-1).item, rotate ? 'rotate' : 'move');
         return;
       }
-
-      if (this.isBlocked()) return;
       if (this._pointerDownBtn !== 0) return;
 
       // Only treat as a click if pointer barely moved (< 5px -> NOT an orbit drag!)
@@ -439,7 +476,7 @@ export class FurnitureManipulator {
         const hitMov = this._pickMovable(e);
         if (hitMov) {
           const action = resolvePointerAction({ mode, phase: 'click', button: 0, hitKind: 'movable' });
-          if (action === 'select-movable') this.select(hitMov.userData.uid);
+          if (action === 'select-movable') this.select(hitMov.userData.uid, { toggle: e.shiftKey });
           return;
         }
         const ctx = this._pickStaticContext(e);
@@ -458,14 +495,27 @@ export class FurnitureManipulator {
     };
 
     this.dom.addEventListener('pointerup', finishDrag);
-    this.dom.addEventListener('pointercancel', finishDrag);
+    const abort = e => {
+      if (e.pointerId !== this._pointerId) return;
+      this._pointerId = null;
+      this._cancelGesture();
+    };
+    this.dom.addEventListener('pointercancel', abort);
+    this.dom.addEventListener('lostpointercapture', abort);
   }
 
-  computeClearance(item, mesh, snappedWall = null) {
+  computeClearance(item, mesh, snappedWall = null, entries = null) {
     if (!item || !mesh) return null;
     const room = detectRoomAt(item.x, item.z);
-    const fp = mesh.userData.footprint || { w: item.w || 1, d: item.d || 1 };
-    const bounds = getFootprintBounds(item, fp);
+    let fp = mesh.userData.footprint || { w: item.w || 1, d: item.d || 1 };
+    let bounds = getFootprintBounds(item, fp);
+    if (this?._selection?.length > 1 && this._selection.includes(item.uid)) {
+      const members = entries || this._capture();
+      if (members.length > 1 && members.every(m => detectRoomAt(m.pose.x, m.pose.z) === room)) {
+        bounds = selectionEnvelope(members);
+        fp = { w: bounds.halfX * 2, d: bounds.halfZ * 2 };
+      }
+    }
 
     if (!room) {
       return { roomName: 'Apartment', wCm: Math.round(fp.w * 100), dCm: Math.round(fp.d * 100), snappedWall };
@@ -486,11 +536,11 @@ export class FurnitureManipulator {
   }
 
   _updateDimensionArrows(item, mesh, cl) {
-    if (!item || !mesh || !cl || !cl.roomBounds || this.getToolMode() === 'studio') {
+    if (!item || !mesh || !cl || !cl.roomBounds || this.getToolMode() !== 'arrange') {
       this._dimOverlay.visible = false;
       return;
     }
-    const sig = `${item.uid}:${cl.northCm}:${cl.southCm}:${cl.westCm}:${cl.eastCm}`;
+    const sig = `${item.uid}:${cl.northCm}:${cl.southCm}:${cl.westCm}:${cl.eastCm}:${cl.snappedWall}`;
     if (sig === this._lastDimSig && this._dimOverlay.visible) return;
     this._lastDimSig = sig;
 
@@ -516,11 +566,41 @@ export class FurnitureManipulator {
     addRay(cl.minX, cl.centerZ, b.minX, cl.centerZ, cl.westCm);
     addRay(cl.maxX, cl.centerZ, b.maxX, cl.centerZ, cl.eastCm);
 
+    // Keep an aligned edge visible when the small clearance badge disappears.
+    for (const wall of cl.snappedWall?.split('+') || []) {
+      const vertical = wall === 'west' || wall === 'east';
+      const x = wall === 'west' ? cl.minX : cl.maxX;
+      const z = wall === 'north' ? cl.minZ : cl.maxZ;
+      const endpoints = vertical
+        ? [[x, b.minZ], [x, b.maxZ]]
+        : [[b.minX, z], [b.maxX, z]];
+      const geometry = new THREE.BufferGeometry().setFromPoints(
+        endpoints.map(([px, pz]) => new THREE.Vector3(px, 0.045, pz))
+      );
+      const guide = new THREE.Line(geometry, new THREE.LineDashedMaterial({
+        color: '#067AAA', depthTest: false, depthWrite: false, dashSize: 0.09, gapSize: 0.04
+      }));
+      guide.name = 'snap-' + wall;
+      guide.computeLineDistances();
+      guide.renderOrder = 9;
+      this._dimOverlay.add(guide);
+    }
     this._dimOverlay.visible = true;
   }
 
-  select(uid, { silent = false } = {}) {
-    this.selectedUid = uid;
+  select(uid, { silent = false, toggle = false } = {}) {
+    if (!toggle || !uid) return this.selectMany(uid ? [uid] : [], { silent });
+    const next = new Set(this._selection);
+    if (next.has(uid)) next.delete(uid);
+    else next.add(uid);
+    this.selectMany([...next], { silent });
+  }
+
+  selectMany(ids, { silent = false } = {}) {
+    this._cancelGesture();
+    const present = new Set(this.getItems().map(item => item.uid));
+    this._selection = [...new Set(ids)].filter(uid => present.has(uid));
+    const uid = this.selectedUid = this._selection.at(-1) || null;
     this.updateSelectionVisual();
     const item = uid ? this.getItems().find(i => i.uid === uid) : null;
     const mesh = uid ? this.movableGroup.children.find(m => m.userData.uid === uid) : null;
@@ -538,6 +618,8 @@ export class FurnitureManipulator {
 
   updateSelectionVisual() {
     const mode = this.getToolMode();
+    this._refreshObjectList?.(mode, this._selection.length);
+    this._memberRings.visible = false;
     if (!this.selectedUid || mode === 'studio' || mode === 'paint' || mode === 'measure') {
       this._selectionRing.visible = false;
       this._dimOverlay.visible = false;
@@ -550,9 +632,11 @@ export class FurnitureManipulator {
       return;
     }
     const fp = mesh.userData.footprint || { w: 1.0, d: 1.0 };
+    const entries = this._selection.length > 1 ? this._capture() : [];
+    const union = entries.length > 1 ? selectionEnvelope(entries) : null;
     const pad = 0.08;
-    const rw = fp.w + pad * 2;
-    const rd = fp.d + pad * 2;
+    const rw = (union ? 2 * union.halfX : fp.w) + pad * 2;
+    const rd = (union ? 2 * union.halfZ : fp.d) + pad * 2;
 
     this._ringBorder.scale.set(rw, 1, rd);
     this._ringFill.scale.set(rw, rd, 1);
@@ -563,8 +647,23 @@ export class FurnitureManipulator {
     const { centerX, centerZ } = getFootprintBounds({
       x: mesh.position.x, z: mesh.position.z, rotY: mesh.rotation.y
     }, fp);
-    this._selectionRing.position.set(centerX, 0, centerZ);
-    this._selectionRing.rotation.y = mesh.rotation.y;
+    this._selectionRing.position.set(union?.centerX ?? centerX, 0, union?.centerZ ?? centerZ);
+    this._selectionRing.rotation.y = union ? 0 : mesh.rotation.y;
     this._selectionRing.visible = true;
+    if (union) {
+      this._memberRings.visible = true;
+      while (this._memberRings.children.length < entries.length) {
+        this._memberRings.add(this._ringBorder.clone());
+      }
+      this._memberRings.children.forEach((line, i) => {
+        const row = entries[i];
+        line.visible = !!row;
+        if (!row) return;
+        const bounds = getFootprintBounds(row.pose, row.footprint);
+        line.position.set(bounds.centerX, 0, bounds.centerZ);
+        line.rotation.y = row.pose.rotY;
+        line.scale.set(row.footprint.w + pad, 1, row.footprint.d + pad);
+      });
+    }
   }
 }

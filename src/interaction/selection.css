@@ -1,0 +1,69 @@
+#btn-object-list {
+  color: var(--ui-accent);
+  width: 76px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2px;
+  position: relative;
+  margin-inline-start: 4px;
+  background: var(--ui-subtle);
+}
+#btn-object-list strong {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 18px;
+  font-size: .75rem;
+  line-height: 18px;
+  border-radius: 12px;
+  background: var(--ui-active-bg);
+  color: var(--ui-active-ink);
+}
+#object-picker[open] {
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  gap: 10px;
+}
+#object-picker .panel-heading { justify-content: space-between; padding: 0; }
+#object-picker h2 { font-size: 1.15rem; font-weight: 650; }
+#object-picker p, #object-picker small { color: var(--ui-muted); font-size: .875rem; }
+#object-picker .selection-list { max-height: 46dvh; min-height: 48px; overflow-y: auto; }
+#object-picker label {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  cursor: pointer;
+  gap: 10px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--ui-border);
+  border-radius: 8px;
+  font-size: .9375rem;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+#object-picker input[type="checkbox"] {
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 20px;
+  accent-color: var(--ui-accent);
+}
+#object-picker input[type="search"] {
+  border: 1px solid var(--ui-border-strong);
+  padding: 8px 12px;
+}
+#object-picker label:has(:checked) { background: var(--ui-accent-soft); }
+#object-picker label:focus-within { outline: 2px solid var(--ui-focus); outline-offset: -3px; }
+#object-picker footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+#object-picker footer button { padding: 6px 12px; }
+#object-picker footer button:last-child { background: var(--ui-active-bg); color: var(--ui-active-ink); }
+@container scene (max-width: 604px) {
+  #btn-object-list { height: 52px; width: clamp(44px, 15cqw, 70px); font-size: .75rem; }
+}
+@media (max-height: 460px) {
+  #object-picker[open] { gap: 4px; padding-block: 4px; }
+  #object-picker-help { position: absolute; clip-path: inset(50%); }
+}
