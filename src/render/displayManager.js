@@ -72,6 +72,7 @@ export function createDisplayManager({
       const quality = !device.floatTargets || effects === 'off' || preset.effects === 'off'
         ? 'off' : effects === 'fast' ? 'fast' : preset.effects;
       resizeShadow(sunLight.shadow, Math.min(preset.shadow, device.maxSide));
+      postPipeline.setTier?.(resolved);
       if (postPipeline.quality !== quality) postPipeline.setQuality(quality);
       if (resized || last.tracing || renderer.getPixelRatio() !== ratio) {
         // One allocation, with the canvas CSS size still controlled by the viewport.

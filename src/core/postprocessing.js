@@ -1,19 +1,22 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { VignetteShader } from 'three/examples/jsm/shaders/VignetteShader.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { N8AOPass } from 'n8ao';
+import { FixtureGlow, KitchenLighting } from '../render/realtimeLighting.js';
+import { realtimeSettings } from '../render/realtimePolicy.js';
 
 /* =========================================================================
  * REALTIME ARCHITECTURAL POST-PROCESSING PIPELINE
  * - Single-pass scene render (N8AOPass autoRenderBeauty when AO is active,
  *   or RenderPass when in 2D Plan / AO-bypass) -> ZERO duplicate scene draws!
  * - N8AOPass (contact ambient occlusion tuned in meters for 2.50m ceilings)
- * - UnrealBloomPass (luminance threshold of 1.08)
+ * - Light fixture glow isolated at the source, then gentle corner falloff
  * - SMAAPass (crisp edge anti-aliasing in High quality)
- * - OutputPass (THREE.AgXToneMapping + sRGB output)
+ * - OutputPass (AgX or Neutral + sRGB output)
  * ========================================================================= */
 
 export class RealtimePostPipeline {
@@ -22,6 +25,7 @@ export class RealtimePostPipeline {
     this.scene = scene;
     this.camera = camera;
     this.quality = 'high'; // 'high' | 'fast' | 'off'
+    this.tier = 'high';
     this._width = 800;
     this._height = 600;
     this._failed = false;
@@ -42,29 +46,24 @@ export class RealtimePostPipeline {
       this.renderPass = new RenderPass(scene, camera);
 
       this.n8aoPass = new N8AOPass(scene, camera, this._width, this._height);
-      this.n8aoPass.configuration.gammaCorrection = false; // OutputPass handles AgX + sRGB!
-      this.n8aoPass.configuration.aoRadius = 0.55;
-      this.n8aoPass.configuration.distanceFalloff = 0.72;
-      this.n8aoPass.configuration.color = new THREE.Color('#2A241E');
-      this.n8aoPass.configuration.denoiseRadius = 6;
-
-      this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(this._width, this._height),
-        0.16,
-        0.38,
-        1.08
-      );
-
+      this.n8aoPass.configuration.gammaCorrection = false; // OutputPass handles tone mapping + sRGB
+      this.n8aoPass.configuration.aoRadius = 0.22;
+      this.n8aoPass.configuration.distanceFalloff = 0.55;
+      this.n8aoPass.configuration.color = new THREE.Color('#222222');
+      this.n8aoPass.configuration.denoiseRadius = 4;
       this.outputPass = new OutputPass();
-      this.smaaPass = new SMAAPass();
-
       this.composer.addPass(this.renderPass);
       this.composer.addPass(this.n8aoPass);
-      this.composer.addPass(this.bloomPass);
-      this.composer.addPass(this.smaaPass);
+      if (this.quality === 'high') {
+        this.vignettePass = new ShaderPass(VignetteShader);
+        this.vignettePass.uniforms.offset.value = 0.30; // at most 4.5% attenuation in the corners
+        this.composer.addPass(this.vignettePass);
+        this.smaaPass = new SMAAPass();
+        this.composer.addPass(this.smaaPass);
+      }
       this.composer.addPass(this.outputPass);
 
-      this.setQuality(this.quality);
+      this._syncPassStates();
     } catch (err) {
       console.warn('Post-processing init failed, falling back to direct render:', err);
       this._failed = true;
@@ -74,14 +73,24 @@ export class RealtimePostPipeline {
 
   _syncPassStates() {
     if (this._failed || !this.n8aoPass) return;
-    const isOrtho = Boolean(this.camera && this.camera.isOrthographicCamera);
-    const useAo = this.quality !== 'off' && !isOrtho;
+    const d65 = Boolean(this.scene.environment?.userData.d65);
+    this.d65 = d65;
+    const state = realtimeSettings(this.tier, this.quality, this.camera.isOrthographicCamera, d65);
+    const config = this.n8aoPass.configuration;
+    config.halfRes = state.halfRes;
+    config.aoSamples = state.samples;
+    config.denoiseSamples = state.denoise;
+    config.intensity = state.intensity;
 
     // N8AOPass renders beauty itself (autoRenderBeauty: true), so disable RenderPass when AO is active!
-    this.n8aoPass.enabled = useAo;
-    this.renderPass.enabled = !useAo;
-    this.bloomPass.enabled = useAo;
-    this.smaaPass.enabled = this.quality === 'high' && !isOrtho;
+    this.n8aoPass.enabled = state.ao;
+    this.renderPass.enabled = !state.ao;
+    if (this.smaaPass) this.smaaPass.enabled = state.smaa;
+    if (this.vignettePass) this.vignettePass.enabled = state.accents;
+    if (state.accents) this.glow ??= new FixtureGlow(this.scene);
+    else { this.glow?.dispose(); this.glow = null; }
+    if (state.localLighting) this.lighting ??= new KitchenLighting(this.scene);
+    else { this.lighting?.dispose(); this.lighting = null; }
   }
 
   setCamera(camera) {
@@ -92,25 +101,17 @@ export class RealtimePostPipeline {
     this._syncPassStates();
   }
 
+  setTier(tier) {
+    if (tier === this.tier) return;
+    this.tier = tier;
+    this.dispose();
+  }
+
   setQuality(quality = 'high') {
+    if (quality === this.quality) return;
     this.quality = quality;
-    if (quality === 'off') {
-      this.dispose();
-      return;
-    }
-    if (this._failed || !this.n8aoPass) return;
-    if (quality === 'fast') {
-      this.n8aoPass.configuration.halfRes = true;
-      this.n8aoPass.configuration.aoSamples = 8;
-      this.n8aoPass.configuration.denoiseSamples = 4;
-      this.n8aoPass.configuration.intensity = 1.85;
-    } else if (quality === 'high') {
-      this.n8aoPass.configuration.halfRes = false;
-      this.n8aoPass.configuration.aoSamples = 16;
-      this.n8aoPass.configuration.denoiseSamples = 8;
-      this.n8aoPass.configuration.intensity = 2.05;
-    }
-    this._syncPassStates();
+    // Drop high-resolution SMAA targets when switching to the Fold profile.
+    this.dispose();
   }
 
   setSize(width, height, pixelRatio = 1) {
@@ -121,7 +122,6 @@ export class RealtimePostPipeline {
     this._height = h;
     if (this._failed || !this.composer) return;
     this.composer.setSize(w, h);
-    this.bloomPass.resolution.set(w, h);
   }
 
   render() {
@@ -131,6 +131,9 @@ export class RealtimePostPipeline {
       return;
     }
     try {
+      if (this.d65 !== Boolean(this.scene.environment?.userData.d65)) this._syncPassStates();
+      this.lighting?.apply(this.scene);
+      this.glow?.apply(this.scene, this.camera);
       this.composer.render();
     } catch (err) {
       console.warn('Post-processing fallback to direct render:', err);
@@ -138,11 +141,15 @@ export class RealtimePostPipeline {
       this.renderer.setRenderTarget(null);
       this.dispose();
       this.renderer.render(this.scene, this.camera);
+    } finally {
+      // Realtime-only resources must stay out of the next path-tracer BVH.
+      this.glow?.release();
+      this.lighting?.release();
     }
   }
 
   dispose() {
-    for (const key of ['renderPass', 'n8aoPass', 'bloomPass', 'smaaPass', 'outputPass', 'composer']) {
+    for (const key of ['glow', 'lighting', 'renderPass', 'n8aoPass', 'vignettePass', 'smaaPass', 'outputPass', 'composer']) {
       this[key]?.dispose?.();
       this[key] = null;
     }

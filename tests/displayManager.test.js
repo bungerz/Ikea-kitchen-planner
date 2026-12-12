@@ -71,6 +71,7 @@ function fixture() {
     setSize(w, h) { log.push(['trace-size', w, h]); }
   };
   const postPipeline = {
+    setTier(tier) { this.tier = tier; },
     setQuality(q) { this.quality = q; },
     setSize(...args) { log.push(['post', ...args]); },
     restore() { log.push('post-restore'); }
@@ -93,11 +94,13 @@ test('manual tier, effects ceiling, inactive frames and auto reset', () => {
   const { manager, renderer, shadow, log, postPipeline } = fixture();
   assert.equal(manager.mode, 'auto');
   assert.equal(manager.tier, 'mobile');
+  assert.equal(postPipeline.tier, 'mobile');
   assert.equal(manager.preferredTraceProfile, 'fast');
   assert.equal(postPipeline.quality, 'fast');
   assert.equal(shadow.mapSize.x, 1024);
   assert.ok(log.includes('freed'));
   manager.setTier('ultra');
+  assert.equal(postPipeline.tier, 'ultra');
   assert.equal(renderer.ratio, 2);
   assert.equal(postPipeline.quality, 'high');
   for (let i = 0; i <= 30; i++) manager.frame(i * 35, false);

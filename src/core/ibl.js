@@ -1,5 +1,14 @@
 import * as THREE from 'three';
 
+// Use the sky's existing PMREM workspace for a local reflection capture.
+// The association stays out of Texture.userData (serialized by Three).
+const generators = new WeakMap();
+export function captureRoomProbe(sky, room, position) {
+  const pmrem = generators.get(sky);
+  if (!pmrem) return null;
+  return pmrem.fromScene(room, 0, 0.06, 18, { position, size: sky.userData.faceSize });
+}
+
 /* =========================================================================
  * DYNAMIC SKY-SYNCED PMREM IBL GENERATOR
  * Keeps metallic faucets, mirrors, appliances, and glossy VOXTORP doors
@@ -10,8 +19,9 @@ import * as THREE from 'three';
 export class DynamicSkyIBL {
   constructor(renderer) {
     this.renderer = renderer;
-    this.pmrem = new THREE.PMREMGenerator(renderer);
-    this.pmrem.compileEquirectangularShader();
+    const gl = renderer.getContext();
+    this.pmrem = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
+      ? new THREE.PMREMGenerator(renderer) : null;
     this._currentRT = null;
     this._lastSignature = '';
 
@@ -70,15 +80,15 @@ export class DynamicSkyIBL {
     this._envScene.add(card1, card2);
   }
 
-  update(sunData, d65Override = false) {
-    const key = d65Override
+  update(sunData, d65Override = false, tier = 'high') {
+    if (!this.pmrem) return null;
+    const size = tier === 'battery' ? 32 : tier === 'mobile' ? 64 : 128;
+    const key = size + '/' + (d65Override
       ? 'd65'
-      : `${sunData.isNight ? 'N' : sunData.isTwilight ? 'T' : 'D'}_${Math.round(sunData.elevationDeg / 4)}_${Math.round(sunData.azimuthDeg / 8)}`;
+      : `${sunData.isNight ? 'N' : sunData.isTwilight ? 'T' : 'D'}_${Math.round(sunData.elevationDeg / 4)}_${Math.round(sunData.azimuthDeg / 8)}`);
     if (key === this._lastSignature && this._currentRT) {
       return this._currentRT.texture;
     }
-    this._lastSignature = key;
-
     const u = this._skyMat.uniforms;
     if (d65Override) {
       u.uZenith.value.set('#DCDCDC');
@@ -106,14 +116,29 @@ export class DynamicSkyIBL {
       this._bounceMat.color.copy(sunData.sunColor).lerp(new THREE.Color('#FFF8EE'), 0.45);
     }
 
-    const nextRT = this.pmrem.fromScene(this._envScene, 0.035);
-    if (this._currentRT) this._currentRT.dispose();
+    const nextRT = this.pmrem.fromScene(this._envScene, 0.035, 0.1, 25, { size });
+    nextRT.texture.userData.d65 = d65Override;
+    nextRT.texture.userData.faceSize = size;
+    generators.set(nextRT.texture, this.pmrem);
+    this._lastSignature = key;
+    if (this._currentRT) {
+      generators.delete(this._currentRT.texture);
+      this._currentRT.dispose();
+    }
     this._currentRT = nextRT;
     return this._currentRT.texture;
   }
 
   dispose() {
-    if (this._currentRT) this._currentRT.dispose();
-    this.pmrem.dispose();
+    if (this._currentRT) {
+      generators.delete(this._currentRT.texture);
+      this._currentRT.dispose();
+      this._currentRT = null;
+    }
+    this.pmrem?.dispose();
+    this.pmrem = null;
+    this._envScene.children.forEach(mesh => mesh.geometry.dispose());
+    this._skyMat.dispose();
+    this._bounceMat.dispose();
   }
 }
