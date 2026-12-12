@@ -1,0 +1,46 @@
+name: Check v3 and capture browser flows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Install an isolated browser runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/capture" --no-save --package-lock=false playwright@1.62.1
+          "$RUNNER_TEMP/capture/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/capture/node_modules" >> "$GITHUB_ENV"
+      - name: Serve the built app under the Pages project path
+        run: |
+          mkdir -p "$RUNNER_TEMP/site/Ikea-kitchen-planner"
+          cp -R dist/. "$RUNNER_TEMP/site/Ikea-kitchen-planner/"
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" > "$RUNNER_TEMP/server.log" 2>&1 &
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4173/Ikea-kitchen-planner/ -o /dev/null
+      - name: Doors, offline placement, shopping exports and undo
+        id: workspace
+        run: node benchmarks/workspace.mjs http://127.0.0.1:4173/Ikea-kitchen-planner/ captures
+      - name: Realtime and progressive trace at three viewport sizes
+        if: success() || steps.workspace.outcome == 'failure'
+        run: node benchmarks/capture.mjs http://127.0.0.1:4173/Ikea-kitchen-planner/ captures --plain
+      - name: Save screenshots, exports and per-viewport results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cassiopee-browser-checks
+          path: captures/
+          if-no-files-found: warn
+          retention-days: 7
