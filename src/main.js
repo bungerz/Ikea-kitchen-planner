@@ -96,6 +96,7 @@ let lastFrameTs = performance.now();
 let rayTracer = null;
 let rtActive = false;
 let rtLastHudTs = 0;
+let perfHud;
 
 function requestRender() {
   needsRender = true;
@@ -727,6 +728,7 @@ async function toggleRayTracing() {
 
   if (rtActive && rayTracer) {
     rayTracer.disable();
+    perfHud?.traceStopped();
     rtActive = false;
     hud.classList.add('hidden');
     renderModeDockAndSubbar(state, getDockExtra());
@@ -738,6 +740,7 @@ async function toggleRayTracing() {
   // Ensure Perspective camera for Path Tracing
   if (camModes.mode === 'plan2d') camModes.setMode('orbit');
   if (launchBtn) launchBtn.textContent = '⏳ Building BVH…';
+  perfHud?.traceRequested();
 
   try {
     const mod = await import('./raytracer.js');
@@ -773,6 +776,7 @@ async function toggleRayTracing() {
     requestRender();
     showToast(`Photo Path Tracing active (${rayTracer.gpuLabel} · ${rayTracer.profileKey.toUpperCase()})`);
   } catch (err) {
+    perfHud?.traceStopped();
     console.error('Ray tracing init error:', err);
     renderModeDockAndSubbar(state, getDockExtra());
     showToast(`Ray tracing failed: ${err?.message || err}`);
@@ -1913,14 +1917,14 @@ function animate(now) {
     if (rtActive && rayTracer) rayTracer.notifyCameraChanged();
   }
 
-  if (camModes.update(dtSec)) {
+  if (perfHud?.advance(now) || camModes.update(dtSec)) {
     needsRender = true;
   }
 
   if (rtActive && rayTracer) {
     if (!rayTracer.paused || needsRender || rayTracer.hudDirty) {
       needsRender = false;
-      const info = rayTracer.renderFrame();
+      const info = perfHud ? perfHud.measure(now, () => rayTracer.renderFrame()) : rayTracer.renderFrame();
       if (info && now - rtLastHudTs > 140) {
         rtLastHudTs = now;
         const pct = Math.min(100, Math.round((info.samples / info.targetSamples) * 100));
@@ -1949,7 +1953,8 @@ function animate(now) {
   // On-demand realtime render (skips GPU work completely when idle!)
   if (needsRender) {
     needsRender = false;
-    postPipeline.render();
+    if (perfHud) perfHud.measure(now, () => postPipeline.render());
+    else postPipeline.render();
   }
 }
 
@@ -1959,6 +1964,29 @@ async function boot() {
   renderAllPanels(state, lastDiagnostics, getDockExtra());
   refreshInspector();
   bindEvents();
+  const query = new URLSearchParams(location.search);
+  const autoRun = query.get('benchmark') === '1';
+  if (autoRun || query.get('perf') === '1') {
+    try {
+      const { createPerfHud } = await import('./dev/index.js');
+      perfHud = createPerfHud({
+        renderer, scene, camera, cutaway: OVERVIEW_CAMERAS.cutaway, requestRender, autoRun,
+        thermal: query.get('thermal') === '1',
+        settings: () => ({
+          quality: postPipeline._failed ? 'direct fallback' : postPipeline.quality,
+          season: state.sunSeason, hour: state.sunHour, d65: state.d65Override,
+          exterior: state.showBuilding, curtains: state.showCurtains,
+          door: state.kitchen.doorId, items: state.items.length, lighting: state.lightingMode,
+          swings: state.showDoorSwings, tma: state.showTmaOverlay,
+          blocked: rtActive || rayTracer?.active || sunPlaying || camTween ||
+            camModes.mode !== 'orbit' || state.showCeilings || state.autoHideWalls
+            ? 'Use realtime 3D Cutaway with a still sun and auto-hide off.' : null
+        })
+      });
+    } catch (error) {
+      console.warn('Performance monitor unavailable', error);
+    }
+  }
   requestRender();
   requestAnimationFrame(animate);
 

@@ -1,0 +1,44 @@
+#perf-hud {
+  position: fixed;
+  inset: max(64px, env(safe-area-inset-top)) auto auto 74px;
+  z-index: 60;
+  width: min(292px, calc(100vw - 86px));
+  border-radius: 14px;
+  color: #f3f6f2;
+  background: #182622f5;
+  box-shadow: 0 5px 22px #0002;
+  font: 12px/1.6 ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+#perf-hud summary {
+  padding: 12px;
+  cursor: pointer;
+  min-height: 44px;
+  font-family: system-ui, sans-serif;
+  font-weight: 600;
+}
+#perf-hud [data-rate] { float: right; color: #a7dec7; }
+#perf-hud [data-stats] { white-space: pre-line; padding: 0 12px; }
+#perf-hud [data-state] { color: #a7dec7; padding: 6px 12px; }
+#perf-hud .perf-controls { display: flex; padding: 0 10px 10px; gap: 6px; }
+#perf-hud button {
+  flex: 1;
+  border: 1px solid #879f98;
+  border-radius: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+#perf-hud [data-run] { background: #a7dec7; color: #182622; font-weight: 700; }
+#perf-hud button:disabled { opacity: .6; cursor: default; }
+#perf-hud :focus-visible { outline: 2px solid white; outline-offset: 1px; }
+@media (max-width: 680px) {
+  #perf-hud[data-tracing] {
+    top: min(320px, 48dvh);
+    max-height: 28dvh;
+    overflow: auto;
+  }
+}
+@media (max-width: 430px), (max-height: 500px) {
+  #perf-hud { left: 8px; width: min(292px, calc(100vw - 16px)); max-height: calc(100dvh - 76px); overflow: auto; }
+}
+
