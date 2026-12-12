@@ -51,7 +51,7 @@ export class DynamicSkyIBL {
             ? mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.55))
             : mix(uHorizon, uGround, pow(clamp(-h * 2.5, 0.0, 1.0), 0.7));
           float sunDot = max(0.0, dot(d, normalize(uSunDir)));
-          col += uSunCol * (pow(sunDot, 12.0) * 0.65 + pow(sunDot, 96.0) * uSunPower);
+          if (uSunPower > 0.0) col += uSunCol * (pow(sunDot, 12.0) * 0.65 + pow(sunDot, 96.0) * uSunPower);
           gl_FragColor = vec4(col, 1.0);
         }
       `
@@ -86,7 +86,7 @@ export class DynamicSkyIBL {
       u.uGround.value.set('#A8A8A8');
       u.uSunDir.value.set(0.2, 0.85, 0.45).normalize();
       u.uSunCol.value.set('#FFFFFF');
-      u.uSunPower.value = 1.4;
+      u.uSunPower.value = 0;
       this._bounceMat.color.set('#F5F5F5');
     } else if (sunData.isNight) {
       u.uZenith.value.set('#0E1626');

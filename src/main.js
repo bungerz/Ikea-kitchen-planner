@@ -1,6 +1,8 @@
 import './styles/main.css';
 import { bindCatalogue } from './features/catalogue.js';
 import { createRenderer } from './render/renderer.js';
+import { getFootprintBounds, getItemFootprint } from './core/floorplan.js';
+import { mountColourPanel } from './render/colourPanel.js';
 import { buildScene } from './scene/buildScene.js';
 import { createDisplayManager } from './render/displayManager.js';
 import { loadAiConfig, saveAiConfig } from './ai/config.js';
@@ -12,7 +14,6 @@ import {
   OVERVIEW_CAMERAS,
   IKEA_BEDS,
   IKEA_SOFAS,
-  MOBILIFIVER_TABLES,
 } from './catalogs/furniture.js';
 import { buildFurnitureItemMesh, buildLightFixtures } from './builders/furniture3d.js';
 import { parseGlbFile, hydrateGlbCache } from './builders/richComponent3d.js';
@@ -27,7 +28,7 @@ import {
 import { DynamicSkyIBL } from './core/ibl.js';
 import { clearGroupAndDispose, disposeObject3D } from './core/dispose.js';
 import { TOOL_MODES } from './core/toolModes.js';
-import { createDefaultState, createDesignStore } from './core/state.js';
+import { createDesignStore } from './core/state.js';
 import { bindProjectFiles, showSaveWarning } from './ui/projectFiles.js';
 import {
   renderAllPanels,
@@ -52,7 +53,7 @@ import { renderContextualInspector } from './ui/inspector.js';
  * ========================================================================= */
 const store = createDesignStore({ onError: () => queueMicrotask(showSaveWarning) });
 const { state } = store;
-let display, exteriorLoad, tracePending = false;
+let colours, display, exteriorLoad, tracePending = false;
 let hydrationId = 0;
 
 let renderer, scene, camera, controls;
@@ -170,22 +171,7 @@ function openDrawer(drawerId) {
 }
 
 function getFootprintForItem(item) {
-  const mesh = movableGroup?.children.find(m => m.userData.uid === item.uid);
-  if (mesh?.userData?.footprint) return mesh.userData.footprint;
-  if (item.kind === 'bed') {
-    const d = IKEA_BEDS.find(b => b.id === item.modelId) || IKEA_BEDS[0];
-    return { w: d.outerW, d: d.outerL };
-  }
-  if (item.kind === 'sofa') {
-    const d = IKEA_SOFAS.find(s => s.id === item.modelId) || IKEA_SOFAS[0];
-    return { w: d.w, d: item.chaise && item.chaise !== 'none' ? d.chaiseD : d.d };
-  }
-  if (item.kind === 'diningTable') {
-    const d = MOBILIFIVER_TABLES.find(t => t.id === item.modelId) || MOBILIFIVER_TABLES[0];
-    const step = Math.max(0, Math.min(2, item.extensionStep || 0));
-    return { w: d.lengths[step] + 0.56, d: d.width + 0.56 };
-  }
-  return { w: item.w || 0.8, d: item.d || 0.8 };
+  return movableGroup?.children.find(m => m.userData.uid === item.uid)?.userData.footprint ?? getItemFootprint(item);
 }
 
 function refreshOverlaysAndDiagnostics() {
@@ -429,7 +415,7 @@ function loadExterior() {
     if (!state.showBuilding) return;
     cassiopeeEnv = buildCassiopeeEnvironment(scene);
     cassiopeeEnv.setUpperFloorsVisible(state.showCeilings);
-    cassiopeeEnv.updateSky(computeAmbillySun(state.sunSeason, state.sunHour));
+    cassiopeeEnv.updateSky(computeAmbillySun(state.sunSeason, state.sunHour), state.d65Override);
     apartmentShell.studioGroundPlane.visible = false;
     notifyRayTracerGeometryChange();
     requestRender();
@@ -471,6 +457,9 @@ function setCeilingsVisible(visible) {
 function applyAmbillySun() {
   const sunData = computeAmbillySun(state.sunSeason, state.sunHour);
   const prevLightingMode = state.lightingMode;
+  fillLight.color.setHex(state.d65Override ? 0xffffff : 0xE8F0FA);
+  hemiLight.color.setHex(state.d65Override ? 0xffffff : 0xFFFDF8);
+  hemiLight.groundColor.setHex(state.d65Override ? 0xffffff : 0xCCC5BA);
 
   if (state.d65Override) {
     state.lightingMode = 'daylight';
@@ -503,7 +492,7 @@ function applyAmbillySun() {
     scene.environment = skyIBL.update(sunData, state.d65Override);
   }
 
-  if (cassiopeeEnv) cassiopeeEnv.updateSky(sunData);
+  if (cassiopeeEnv) cassiopeeEnv.updateSky(sunData, state.d65Override);
 
   if (prevLightingMode !== state.lightingMode || !fixturesGroup.children.length) {
     rebuildLights();
@@ -836,12 +825,8 @@ function findFreeSpotInRoom(roomId, w, d) {
     if (roomId === 'sejour' && (cx + fw / 2 > 1.85) && (cz - fd / 2 < 5.52)) return true;
     for (const it of state.items) {
       if (it.kind === 'rug') continue;
-      const fp = getFootprintForItem(it);
-      const cos = Math.abs(Math.cos(it.rotY || 0));
-      const sin = Math.abs(Math.sin(it.rotY || 0));
-      const iw = fp.w * cos + fp.d * sin;
-      const id = fp.w * sin + fp.d * cos;
-      if (Math.abs(cx - it.x) < (fw + iw) / 2 + 0.06 && Math.abs(cz - it.z) < (fd + id) / 2 + 0.06) return true;
+      const b = getFootprintBounds(it, getFootprintForItem(it));
+      if (Math.abs(cx - b.centerX) < fw / 2 + b.halfX + 0.06 && Math.abs(cz - b.centerZ) < fd / 2 + b.halfZ + 0.06) return true;
     }
     return false;
   };
@@ -1451,6 +1436,25 @@ async function boot() {
   renderAllPanels(state, lastDiagnostics, getDockExtra());
   refreshInspector();
   bindEvents();
+  let colourRoot = document.querySelector('#lighting-extras');
+  if (!colourRoot) {
+    colourRoot = document.createElement('section');
+    document.getElementById('panel-lights').append(colourRoot);
+  }
+  colours = mountColourPanel(colourRoot, {
+    renderer, getLocale: () => state.locale,
+    canMeasure: () => !rtActive && !display.lost && !tracePending,
+    onToneChange() { rayTracer?.redrawDisplayOnly?.(); requestRender(); },
+    setLighting(mode) {
+      sunPlaying = false;
+      document.getElementById('btn-sun-play').textContent = '▶ Play';
+      state.d65Override = mode === 'd65';
+      if (mode === 'winter') { state.sunSeason = 'winter'; state.sunHour = 18; }
+      renderLightsPanel(state);
+      applyAmbillySun();
+      store.commit('Éclairage');
+    }
+  });
   const query = new URLSearchParams(location.search);
   const autoRun = query.get('benchmark') === '1';
   if (autoRun) await Promise.all([loadExterior(), hydrateAssets()]);

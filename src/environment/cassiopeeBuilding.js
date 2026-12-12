@@ -68,6 +68,8 @@ export function buildCassiopeeEnvironment(scene) {
         float disc = smoothstep(0.9982, 0.9994, sunDot) * 2.2 * uSunVis;
         col += uSunCol * (halo + disc);
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `
   });
@@ -402,19 +404,20 @@ export function buildCassiopeeEnvironment(scene) {
   return {
     group: envGroup,
     upperFloorsGroup,
-    updateSky(sunData) {
-      skyUniforms.uZenith.value.copy(sunData.skyZenith);
-      skyUniforms.uHorizon.value.copy(sunData.skyHorizon);
+    updateSky(sunData, d65 = false) {
+      skyUniforms.uZenith.value.set(d65 ? '#DCDCDC' : sunData.skyZenith);
+      skyUniforms.uHorizon.value.set(d65 ? '#F2F2F2' : sunData.skyHorizon);
+      skyUniforms.uGround.value.set(d65 ? '#A8A8A8' : '#B8B6AE');
       skyUniforms.uSunDir.value.copy(sunData.dir);
       skyUniforms.uSunCol.value.copy(sunData.sunColor);
-      skyUniforms.uSunVis.value = sunData.isNight ? 0.0 : (sunData.isTwilight ? 0.65 : 1.0);
+      skyUniforms.uSunVis.value = d65 || sunData.isNight ? 0.0 : (sunData.isTwilight ? 0.65 : 1.0);
 
       // Gentle twilight/night interior glow in Cassiopée lower apartments & entrance lobby
-      const nightFactor = sunData.isNight ? 1.0 : (sunData.isTwilight ? 0.55 : 0.0);
+      const nightFactor = d65 ? 0 : sunData.isNight ? 1.0 : (sunData.isTwilight ? 0.55 : 0.0);
       windowGlassMat.emissiveIntensity = nightFactor * 0.42;
       lobbyGlassMat.emissiveIntensity = nightFactor * 0.85;
 
-      etoileCtx.updateAtmosphere(sunData);
+      etoileCtx.updateAtmosphere(d65 ? { ...sunData, isNight: false, isTwilight: false } : sunData);
     },
     setUpperFloorsVisible(v) {
       upperFloorsGroup.visible = Boolean(v);
