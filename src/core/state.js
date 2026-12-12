@@ -1,227 +1,184 @@
-/* =========================================================================
- * CENTRAL APPLICATION STATE, UNDO/REDO, SCENARIOS (A/B/C) & JSON IMPORT/EXPORT
- * Pure JS state management compatible with existing v1 localStorage layouts.
- * ========================================================================= */
+import {
+  SCHEMA_VERSION, applyDesignPayload, createDefaultState, designFields, isRecord,
+  mergeAndValidateState, serializeDesignPayload
+} from './designSchema.js';
 
-import { createDefaultMovableItems } from '../catalogs/furniture.js';
+export { SCHEMA_VERSION, applyDesignPayload, createDefaultState, mergeAndValidateState, serializeDesignPayload };
 
-export const STORAGE_KEY = 'cassiopee_ambilly_lot17_v1';
-export const SCENARIOS_KEY = 'cassiopee_ambilly_scenarios_v2';
+export const STORAGE_KEY = 'cassiopee_ambilly_lot17_v3';
+export const SCENARIOS_KEY = 'cassiopee_ambilly_scenarios_v3';
+// v2 still used the unversioned app's autosave key.
+export const LEGACY_STORAGE_KEY = 'cassiopee_ambilly_lot17_v1';
+export const LEGACY_SCENARIOS_KEY = 'cassiopee_ambilly_scenarios_v2';
+const slots = ['A', 'B', 'C'];
 
-export function createDefaultState() {
-  return {
-    toolMode: 'navigate',    // 'navigate' | 'arrange' | 'paint' | 'measure' | 'studio'
-    theme: 'light',          // 'light' (Warm Alabaster) | 'dark' (ArchViz Obsidian)
-    openDrawer: null,        // null | 'catalog' | 'kitchen' | 'paint' | 'lights' | 'prompt' | 'budget' | 'storage'
-    activeBrushPaintId: 'dv-taupe-clair',
-    activeBrushCoverage: 'accent',
-    showPhotoGrid: false,
-
-    activeView: 'cutaway',
-    cameraMode: 'orbit',     // 'orbit' | 'plan2d' | 'walk'
-    activeBedRoom: 'ch3',
-    activePaintRoom: 'ch3',
-    showCeilings: false,
-    showBuilding: true,
-    showCurtains: true,
-    autoHideWalls: false,
-    showDoorSwings: false,
-    showTmaOverlay: false,
-    postFxQuality: 'high',
-    sunSeason: 'summer',
-    sunHour: 16.0,
-    d65Override: false,
-    lightingMode: 'morning',
-    activeScenario: 'A',
-
-    roomPaints: {
-      ch3:    { paintId: 'original-white', coverage: 'all' },
-      ch1:    { paintId: 'original-white', coverage: 'all' },
-      ch2:    { paintId: 'original-white', coverage: 'all' },
-      sejour: { paintId: 'original-white', coverage: 'all' },
-      wc:     { paintId: 'original-white', coverage: 'all' },
-      sdb:    { paintId: 'original-white', coverage: 'all' },
-      entree: { paintId: 'original-white', coverage: 'all' }
-    },
-
-    roomFixtures: {
-      sejour: 'scandi-linen',
-      ch3:    'brass-opal',
-      ch1:    'scandi-linen',
-      ch2:    'natural-rattan',
-      wc:     'brass-opal',
-      sdb:    'flush-minimal',
-      entree: 'flush-minimal'
-    },
-
-    kitchen: {
-      doorId: 'havstorp-beige',
-      countertopId: 'ekbacken-blanc',
-      backsplash: 'white',
-      hardware: 'black',
-      claustraHeight: 'half',
-      claustraFinish: 'oak',
-      comboA: null
-    },
-
-    items: createDefaultMovableItems(),
-    customLibrary: []
-  };
+function getStorage(storage) {
+  // Even reading the localStorage property can throw in private browsing.
+  const target = storage === undefined ? globalThis.localStorage : storage;
+  if (!target) throw new Error('Local storage unavailable');
+  return target;
 }
 
-/**
- * Merges and validates an imported or stored JSON payload safely onto defaults.
- */
-export function mergeAndValidateState(parsed) {
-  const def = createDefaultState();
-  if (!parsed || typeof parsed !== 'object') {
-    throw new Error('Invalid JSON layout object');
-  }
+// Re-check unfamiliar bytes before replacing them. A newer app in another
+// tab may have written a version this build cannot understand.
+const lastAutosave = new WeakMap();
 
-  const roomPaints = { ...def.roomPaints };
-  if (parsed.roomPaints && typeof parsed.roomPaints === 'object') {
-    for (const rid of Object.keys(def.roomPaints)) {
-      const rp = parsed.roomPaints[rid];
-      if (rp && typeof rp.paintId === 'string') {
-        roomPaints[rid] = {
-          paintId: rp.paintId,
-          coverage: rp.coverage === 'accent' ? 'accent' : 'all'
-        };
-      }
+export function loadSavedState(storage, onError) {
+  try {
+    const db = getStorage(storage);
+    const current = db.getItem(STORAGE_KEY);
+    const raw = current ?? db.getItem(LEGACY_STORAGE_KEY);
+    if (raw == null) return createDefaultState();
+    const parsed = JSON.parse(raw);
+    const state = mergeAndValidateState(parsed);
+    if (current == null || parsed.schemaVersion !== SCHEMA_VERSION) {
+      // A quota failure must still return the recovered layout. Never delete
+      // the original key, even when the upgraded copy was written successfully.
+      saveState(state, db, onError);
+    } else {
+      lastAutosave.set(db, raw);
+    }
+    return state;
+  } catch (error) {
+    onError?.(error);
+    return createDefaultState();
+  }
+}
+
+export function saveState(state, storage, onError) {
+  try {
+    const db = getStorage(storage);
+    const previous = db.getItem(STORAGE_KEY) ?? db.getItem(LEGACY_STORAGE_KEY);
+    if (previous != null && previous !== lastAutosave.get(db)) {
+      mergeAndValidateState(JSON.parse(previous));
+    }
+    const raw = JSON.stringify(serializeDesignPayload(state));
+    db.setItem(STORAGE_KEY, raw);
+    lastAutosave.set(db, raw);
+    return true;
+  } catch (error) {
+    onError?.(error);
+    return false;
+  }
+}
+
+function readSlots(db, onInvalid) {
+  const current = db.getItem(SCENARIOS_KEY);
+  const raw = current ?? db.getItem(LEGACY_SCENARIOS_KEY);
+  const saved = raw == null ? {} : JSON.parse(raw);
+  if (!isRecord(saved)) throw new Error('Invalid scenario collection');
+  const all = {};
+  let invalid = false;
+  for (const [slot, entry] of Object.entries(saved)) {
+    try {
+      if (!slots.includes(slot) || !isRecord(entry)) throw new Error('Invalid scenario slot');
+      const payload = serializeDesignPayload(entry.payload);
+      if (typeof entry.payload.exportedAt === 'string') payload.exportedAt = entry.payload.exportedAt;
+      all[slot] = { savedAt: entry.savedAt ?? payload.exportedAt, payload };
+    } catch (error) {
+      if (!onInvalid) throw error;
+      // Surviving slots remain readable. A partial set must never be written.
+      invalid = true;
+      onInvalid(error);
     }
   }
+  return { all, migrate: !invalid && current == null && raw != null };
+}
 
-  const roomFixtures = { ...def.roomFixtures };
-  if (parsed.roomFixtures && typeof parsed.roomFixtures === 'object') {
-    for (const rid of Object.keys(def.roomFixtures)) {
-      if (typeof parsed.roomFixtures[rid] === 'string') {
-        roomFixtures[rid] = parsed.roomFixtures[rid];
-      }
+export function loadScenarios(storage, onError) {
+  try {
+    const db = getStorage(storage);
+    const { all, migrate } = readSlots(db, error => onError?.(error));
+    if (migrate) {
+      try { db.setItem(SCENARIOS_KEY, JSON.stringify(all)); }
+      catch (error) { onError?.(error); }
     }
-  }
-
-  const kitchen = { ...def.kitchen };
-  if (parsed.kitchen && typeof parsed.kitchen === 'object') {
-    Object.assign(kitchen, parsed.kitchen);
-  }
-
-  const items = Array.isArray(parsed.items) && parsed.items.length > 0
-    ? parsed.items.filter(it => it && typeof it.uid === 'string' && typeof it.kind === 'string')
-    : def.items;
-
-  return {
-    ...def,
-    ...parsed,
-    roomPaints,
-    roomFixtures,
-    kitchen,
-    items,
-    customLibrary: Array.isArray(parsed.customLibrary) ? parsed.customLibrary : []
-  };
-}
-
-export function loadSavedState(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  const def = createDefaultState();
-  if (!storage) return def;
-  try {
-    const raw = storage.getItem(STORAGE_KEY);
-    if (!raw) return def;
-    return mergeAndValidateState(JSON.parse(raw));
-  } catch (_) {
-    return def;
-  }
-}
-
-export function serializeDesignPayload(state) {
-  return {
-    schemaVersion: 2,
-    exportedAt: new Date().toISOString(),
-    roomPaints: state.roomPaints,
-    roomFixtures: state.roomFixtures,
-    kitchen: state.kitchen,
-    items: state.items,
-    customLibrary: state.customLibrary,
-    lightingMode: state.lightingMode,
-    sunSeason: state.sunSeason,
-    sunHour: state.sunHour,
-    showBuilding: state.showBuilding,
-    showCurtains: state.showCurtains,
-    theme: state.theme
-  };
-}
-
-export function saveState(state, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  if (!storage) return;
-  try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(serializeDesignPayload(state)));
-  } catch (_) {}
-}
-
-/**
- * Full-apartment Scenario Slots (A / B / C) persisted in localStorage.
- */
-export function loadScenarios(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  if (!storage) return {};
-  try {
-    const raw = storage.getItem(SCENARIOS_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch (_) {
+    return all;
+  } catch (error) {
+    onError?.(error);
     return {};
   }
 }
 
-export function saveScenarioSlot(slotId, state, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  if (!storage) return false;
+export function saveScenarioSlot(slotId, state, storage, onError) {
   try {
-    const all = loadScenarios(storage);
-    all[slotId] = {
-      savedAt: new Date().toISOString(),
-      payload: serializeDesignPayload(state)
-    };
-    storage.setItem(SCENARIOS_KEY, JSON.stringify(all));
+    if (!slots.includes(slotId)) throw new Error('Invalid scenario slot');
+    const db = getStorage(storage);
+    const { all } = readSlots(db);
+    const payload = serializeDesignPayload(state);
+    all[slotId] = { savedAt: payload.exportedAt, payload };
+    db.setItem(SCENARIOS_KEY, JSON.stringify(all));
     return true;
-  } catch (_) {
+  } catch (error) {
+    onError?.(error);
     return false;
   }
 }
 
 export function createUndoManager(maxSize = 40) {
-  const undoStack = [];
-  const redoStack = [];
+  const records = [];
+  let cursor = -1;
+  function jump(index) {
+    if (!Number.isInteger(index) || index < 0 || index >= records.length || index === cursor) return null;
+    cursor = index;
+    return JSON.parse(records[index].json);
+  }
+  return {
+    snapshot(state, label = 'Modification') {
+      // No timestamps or transient panel state in equality checks.
+      const json = JSON.stringify({ schemaVersion: SCHEMA_VERSION, ...designFields(state) });
+      if (records[cursor]?.json === json) return false;
+      records.splice(cursor + 1);
+      records.push({ label, json });
+      if (records.length > maxSize) records.shift();
+      cursor = records.length - 1;
+      return true;
+    },
+    entries() {
+      return records.map(({ label }, index) => ({ index, label, current: cursor === index }));
+    },
+    canUndo: () => cursor > 0,
+    canRedo: () => cursor < records.length - 1,
+    undo: () => jump(cursor - 1),
+    redo: () => jump(cursor + 1),
+    jump,
+    clear() {
+      records.length = 0;
+      cursor = -1;
+    }
+  };
+}
 
-  const capture = (state) => JSON.stringify({
-    roomPaints: state.roomPaints,
-    roomFixtures: state.roomFixtures,
-    kitchen: state.kitchen,
-    items: state.items
-  });
+/** Keep one state object for scene and UI. Failed persistence leaves edits
+ * available in memory for undo and JSON export, and reports via onError. */
+export function createDesignStore({ storage, onError, historyLimit = 40 } = {}) {
+  const state = loadSavedState(storage, onError);
+  const history = createUndoManager(historyLimit);
+  history.snapshot(state, 'État initial');
+
+  const save = () => saveState(state, storage, onError);
+  function commit(label) {
+    history.snapshot(state, label);
+    return save();
+  }
+  function move(payload) {
+    if (!payload) return false;
+    applyDesignPayload(state, payload);
+    save();
+    return true;
+  }
 
   return {
-    snapshot(state) {
-      const snap = capture(state);
-      if (undoStack[undoStack.length - 1] !== snap) {
-        undoStack.push(snap);
-        if (undoStack.length > maxSize) undoStack.shift();
-        redoStack.length = 0;
-      }
+    state, history, save, commit,
+    undo: () => move(history.undo()),
+    redo: () => move(history.redo()),
+    jump: index => move(history.jump(index)),
+    restore(parsed, label = 'Import') {
+      applyDesignPayload(state, parsed);
+      return commit(label);
     },
-    canUndo() { return undoStack.length >= 2; },
-    canRedo() { return redoStack.length > 0; },
-    undo() {
-      if (undoStack.length < 2) return null;
-      const cur = undoStack.pop();
-      redoStack.push(cur);
-      return JSON.parse(undoStack[undoStack.length - 1]);
-    },
-    redo() {
-      if (!redoStack.length) return null;
-      const next = redoStack.pop();
-      undoStack.push(next);
-      return JSON.parse(next);
-    },
-    clear() {
-      undoStack.length = 0;
-      redoStack.length = 0;
-    }
+    scenarios: () => loadScenarios(storage, onError),
+    saveScenario: slot => saveScenarioSlot(slot, state, storage, onError),
+    exportJSON: () => JSON.stringify(serializeDesignPayload(state), null, 2)
   };
 }
