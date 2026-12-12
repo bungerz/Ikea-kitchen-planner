@@ -1,0 +1,74 @@
+#walk-controls:not([hidden]):not(:empty) {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: flex-end;
+  position: absolute;
+  bottom: max(16px, var(--bottom-safe));
+  left: clamp(10px, 5cqw, 56px);
+  right: clamp(10px, 5cqw, 56px);
+  pointer-events: none;
+  user-select: none;
+}
+#walk-controls:not([hidden]):not(:empty) ~ #scene-tools { display: none; }
+#walk-controls .walk-pad {
+  display: grid;
+  place-items: center;
+  grid-template: repeat(3, 44px) / repeat(3, 44px);
+  position: relative;
+  background: color-mix(in srgb, var(--ui-surface) 94%, transparent);
+  box-shadow: var(--ui-shadow);
+  border-radius: 50%;
+  outline: 1px solid var(--ui-border-strong);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+#walk-controls .walk-pad:active { cursor: grabbing; }
+#walk-controls .walk-label {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  padding: 4px 12px;
+  border-radius: 14px;
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  font-size: .8125rem;
+  font-weight: 600;
+  box-shadow: var(--ui-shadow);
+  pointer-events: none;
+}
+#walk-controls .walk-thumb {
+  grid-area: 2 / 2;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 3px solid var(--ui-surface);
+  background: var(--ui-accent);
+  box-shadow: 0 1px 5px #0003;
+  pointer-events: none;
+  z-index: 1;
+}
+#walk-controls button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 21px;
+  line-height: 1;
+  touch-action: none;
+}
+#walk-controls button:is(:hover, :focus-visible) { background: var(--ui-accent-soft); }
+#walk-controls button:nth-of-type(1) { grid-area: 1 / 2; }
+#walk-controls button:nth-of-type(2) { grid-area: 2 / 1; }
+#walk-controls button:nth-of-type(3) { grid-area: 2 / 3; }
+#walk-controls button:nth-of-type(4) { grid-area: 3 / 2; }
+@container scene (max-height: 265px) {
+  #walk-controls:not([hidden]):not(:empty) { bottom: 4px; }
+  #walk-controls .walk-label { display: none; }
+}
+@container scene (max-width: 319px) {
+  #walk-controls:not([hidden]):not(:empty) { left: 2px; right: 2px; }
+}
+@container scene (max-height: 204px) or (max-width: 275px) {
+  #walk-controls:not([hidden]):not(:empty) { display: none; }
+}

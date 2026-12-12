@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { APARTMENT_DIMS } from '../core/floorplan.js';
+import { acceptsWalkKey, mountWalkControls, walkAxes } from './walkControls.js';
 
 /* =========================================================================
  * MULTI-MODE CAMERA CONTROLLER
@@ -42,9 +43,10 @@ export class CameraModeController {
     // First-person walkthrough state
     this._walkYaw = Math.PI * 0.15;
     this._walkPitch = -0.05;
-    this._walkDragging = false;
+    this._walkPointer = null;
     this._walkLast = { x: 0, y: 0 };
     this._keys = new Set();
+    this._walkEvents = new AbortController();
 
     this._bindWalkEvents();
   }
@@ -57,39 +59,93 @@ export class CameraModeController {
     return this.mode === 'plan2d' ? this.orthoControls : this.controls;
   }
 
-  _bindWalkEvents() {
-    window.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-      const k = e.key.toLowerCase();
-      if (['w', 'a', 's', 'd', 'z', 'q', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-        this._keys.add(k);
-      }
-    });
-    window.addEventListener('keyup', (e) => {
-      this._keys.delete(e.key.toLowerCase());
-    });
-
-    this.dom.addEventListener('pointerdown', (e) => {
+  attachWalkControls(root) {
+    this._sticks?.dispose();
+    this._sticks = null;
+    if (!root) return;
+    this._sticks = mountWalkControls(root, (kind, x, y) => {
       if (this.mode !== 'walk') return;
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      this._walkDragging = true;
-      this._walkLast = { x: e.clientX, y: e.clientY };
-    });
-
-    this.dom.addEventListener('pointermove', (e) => {
-      if (this.mode !== 'walk' || !this._walkDragging) return;
-      const dx = e.clientX - this._walkLast.x;
-      const dy = e.clientY - this._walkLast.y;
-      this._walkLast = { x: e.clientX, y: e.clientY };
-      this._walkYaw -= dx * 0.0042;
-      this._walkPitch = Math.max(-0.75, Math.min(0.65, this._walkPitch - dy * 0.0036));
+      if (kind === 'move') this._advanceWalk(x, y, 0.2);
+      else this._turnWalk(x * Math.PI / 12, -y * Math.PI / 18);
       this._syncWalkLook();
       this.onCameraMove?.();
     });
+    this._sticks.show(this.mode === 'walk');
+  }
 
-    const endDrag = () => { this._walkDragging = false; };
-    this.dom.addEventListener('pointerup', endDrag);
-    this.dom.addEventListener('pointercancel', endDrag);
+  _resetWalk() {
+    this._keys.clear();
+    this._sticks?.reset();
+    const pointer = this._walkPointer;
+    this._walkPointer = null;
+    if (pointer != null && this.dom.hasPointerCapture?.(pointer)) this.dom.releasePointerCapture(pointer);
+  }
+
+  dispose() {
+    this._resetWalk();
+    this._walkEvents.abort();
+    this._sticks?.dispose();
+    this.orthoControls.dispose();
+  }
+
+  _bindWalkEvents() {
+    const options = { signal: this._walkEvents.signal };
+    window.addEventListener('keydown', (e) => {
+      if (this.mode !== 'walk' || !acceptsWalkKey(e)) return;
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'z', 'q', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        e.preventDefault();
+        this._keys.add(k);
+      }
+    }, options);
+    window.addEventListener('keyup', (e) => {
+      this._keys.delete(e.key.toLowerCase());
+    }, options);
+    for (const event of ['blur', 'resize', 'orientationchange', 'pagehide']) {
+      window.addEventListener(event, () => this._resetWalk(), options);
+    }
+    document.addEventListener('visibilitychange', () => this._resetWalk(), options);
+    this.dom.addEventListener('webglcontextlost', () => this._resetWalk(), options);
+    document.addEventListener('focusin', e => {
+      if (this.mode === 'walk' && !acceptsWalkKey(e)) this._resetWalk();
+    }, options);
+
+    this.dom.addEventListener('pointerdown', (e) => {
+      if (this.mode !== 'walk' || this._walkPointer != null) return;
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      this._walkPointer = e.pointerId;
+      this.dom.setPointerCapture?.(e.pointerId);
+      this._walkLast = { x: e.clientX, y: e.clientY };
+    }, options);
+
+    this.dom.addEventListener('pointermove', (e) => {
+      if (this.mode !== 'walk' || this._walkPointer !== e.pointerId) return;
+      const dx = e.clientX - this._walkLast.x;
+      const dy = e.clientY - this._walkLast.y;
+      this._walkLast = { x: e.clientX, y: e.clientY };
+      this._turnWalk(-dx * 0.0042, -dy * 0.0036);
+      this._syncWalkLook();
+      this.onCameraMove?.();
+    }, options);
+
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      this.dom.addEventListener(event, e => {
+        if (e.pointerId === this._walkPointer) this._walkPointer = null;
+      }, options);
+    }
+  }
+
+  _turnWalk(yaw, pitch) {
+    this._walkYaw += yaw;
+    this._walkPitch = Math.max(-0.75, Math.min(0.65, this._walkPitch + pitch));
+  }
+
+  _advanceWalk(x, y, distance) {
+    const p = this.perspCamera.position;
+    const sin = Math.sin(this._walkYaw), cos = Math.cos(this._walkYaw);
+    p.x = Math.max(0.45, Math.min(APARTMENT_DIMS.totalW - 0.45, p.x + (x * cos - y * sin) * distance));
+    p.z = Math.max(0.45, Math.min(APARTMENT_DIMS.totalD - 0.45, p.z + (x * sin + y * cos) * distance));
+    p.y = 1.65;
   }
 
   _syncWalkLook() {
@@ -118,6 +174,8 @@ export class CameraModeController {
 
   setMode(newMode) {
     if (!['orbit', 'plan2d', 'walk'].includes(newMode)) return;
+    this._resetWalk();
+    this._sticks?.show(newMode === 'walk');
     this.mode = newMode;
 
     if (newMode === 'plan2d') {
@@ -226,29 +284,17 @@ export class CameraModeController {
     }
 
     if (this.mode === 'walk') {
-      if (this._keys.size > 0) {
-        const speed = 2.6 * Math.min(dtSec, 0.05);
-        const fwd = new THREE.Vector3(Math.sin(this._walkYaw), 0, -Math.cos(this._walkYaw));
-        const right = new THREE.Vector3(Math.cos(this._walkYaw), 0, Math.sin(this._walkYaw));
-        const delta = new THREE.Vector3();
-
-        if (this._keys.has('w') || this._keys.has('z') || this._keys.has('arrowup')) delta.add(fwd);
-        if (this._keys.has('s') || this._keys.has('arrowdown')) delta.sub(fwd);
-        if (this._keys.has('d') || this._keys.has('arrowright')) delta.add(right);
-        if (this._keys.has('a') || this._keys.has('q') || this._keys.has('arrowleft')) delta.sub(right);
-
-        if (delta.lengthSq() > 0) {
-          delta.normalize().multiplyScalar(speed);
-          const next = this.perspCamera.position.clone().add(delta);
-          next.x = Math.max(0.45, Math.min(APARTMENT_DIMS.totalW - 0.45, next.x));
-          next.z = Math.max(0.45, Math.min(APARTMENT_DIMS.totalD - 0.45, next.z));
-          next.y = 1.65;
-          this.perspCamera.position.copy(next);
-          this._syncWalkLook();
-          moved = true;
-        }
-      }
-      return moved;
+      if (!this._keys.size && !this._sticks?.move.x && !this._sticks?.move.y &&
+          !this._sticks?.look.x && !this._sticks?.look.y) return false;
+      const { x, y } = walkAxes(this._keys, this._sticks?.move);
+      const look = this._sticks?.look;
+      if (!x && !y && !look?.x && !look?.y) return false;
+      const dt = Math.min(dtSec, 0.05);
+      if (look) this._turnWalk(look.x * 2 * dt, -look.y * 1.25 * dt);
+      if (x || y) this._advanceWalk(x, y, 2.6 * dt);
+      this._syncWalkLook();
+      this.onCameraMove?.();
+      return true;
     }
 
     // Orbit mode
