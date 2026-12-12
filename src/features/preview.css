@@ -1,0 +1,33 @@
+#ai-preview:not(:empty) {
+  padding: 14px;
+  background: var(--ui-subtle);
+  border-radius: var(--radius);
+  border: 1px solid var(--ui-border);
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.draft-summary { font-weight: 600; }
+.draft-status { color: var(--ui-accent); font-variant-numeric: tabular-nums; }
+.draft-status.blocked { color: var(--ui-error); }
+.draft-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+#ai-preview button {
+  flex: 1 1 auto;
+  padding: 5px 8px;
+  min-width: 40px;
+  min-height: var(--control);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--radius);
+  font-weight: 600;
+}
+#ai-preview [data-control="move"] { font-size: 18px; }
+#ai-preview button[data-control="place"] {
+  flex-basis: 100%;
+  color: var(--ui-active-ink);
+  background: var(--ui-active-bg);
+}
+#ai-preview button:disabled { opacity: .55; cursor: default; }
+#ai-preview button:enabled:hover { border-color: var(--ui-accent); box-shadow: var(--ui-shadow); }

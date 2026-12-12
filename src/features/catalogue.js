@@ -352,6 +352,7 @@ export function bindCatalogue({
       const rId = getAddTargetRoom(state);
       const r = ROOMS.find(rm => rm.id === rId) || ROOMS[0];
       const spot = findFreeSpotInRoom(rId, tpl.w, tpl.d);
+      if (!spot) return;
       const newItem = {
         uid: `${tpl.kind}-${Date.now().toString(36)}`,
         kind: tpl.kind,

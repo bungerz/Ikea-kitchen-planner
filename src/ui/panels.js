@@ -15,7 +15,6 @@ import {
   QUICK_ADD_ITEMS
 } from '../catalogs/furniture.js';
 import { SEASON_PRESETS, formatHour } from '../environment/ambillySun.js';
-import { loadAiConfig } from '../ai/config.js';
 import { loadScenarios } from '../core/state.js';
 import { computeRoomWallAreaM2 } from '../core/floorplan.js';
 import { computeApartmentBudget } from '../core/budget.js';
@@ -466,30 +465,17 @@ export function renderLightsPanel(state) {
 }
 
 export function renderPromptPanel(state) {
-  const aiCfg = loadAiConfig();
-  const badge = document.getElementById('ai-mode-badge');
-  if (badge) {
-    badge.textContent = aiCfg.provider === 'gemini' && aiCfg.apiKey
-      ? 'Gemini Live'
-      : aiCfg.provider === 'openai' && aiCfg.apiKey
-        ? 'LLM Live'
-        : 'Local CAD';
-  }
-  const provSel = document.getElementById('ai-provider');
-  const keyInp = document.getElementById('ai-api-key');
-  const modInp = document.getElementById('ai-model');
-  if (provSel) provSel.value = aiCfg.provider || 'local';
-  if (keyInp && !keyInp.value && aiCfg.apiKey) keyInp.value = aiCfg.apiKey;
-  if (modInp && !modInp.value) modInp.value = aiCfg.model || 'gemini-2.5-flash';
-
-  const examples = [
+  const examples = state.locale === 'fr' ? [
+    'Banc IKEA dans l’entrée, max 120 €',
+    'Buffet en noyer cannelé de 160 cm sous la fenêtre du séjour',
+    'Fauteuil en bouclé dans la chambre 2',
+    'Miroir en laiton dans la chambre 3',
+    'Coucher de soleil en été'
+  ] : [
+    'IKEA bench for the entrance, max 120 €',
+    'Fluted walnut sideboard 160 cm under the living room window',
+    'Curved bouclé lounge chair in bedroom 2',
     'Arched brass floor mirror in ch3',
-    'Curved bouclé lounge chair in séjour',
-    'Fluted walnut sideboard 160x45x78 in séjour',
-    'Dressing vanity with mirror in ch3',
-    'Pair of kitchen bar stools',
-    'Designer oak bookcase 120x35x200 in ch2',
-    'Round marble coffee table 85cm',
     'Golden hour summer sunset'
   ];
   document.getElementById('prompt-examples').innerHTML = examples.map(ex => `
