@@ -61,11 +61,24 @@ test('all six door sweeps, the opposite bedroom landing, access to the loggia an
 });
 
 test('wall-facing desk has reachable working space only with the front toward the room', () => {
-  const desk = { kind: 'desk', x: 3.65, z: .53, w: .6, d: .48 };
+  const desk = { kind: 'desk', x: 3.65, z: .82, w: .6, d: .48 };
   assert.equal(inspect(desk).ok, true);
   assert.deepEqual(inspect({ ...desk, rotY: Math.PI }), blocked('walkway'));
   const sideboard = { ...desk, kind: 'customParametric', spec: { recipe: 'fluted-sideboard' } };
   assert.deepEqual(inspect({ ...sideboard, rotY: Math.PI }), blocked('walkway'));
+});
+
+test('accessories count toward physical clearance, preserving the product dimensions', () => {
+  const desk = { kind: 'desk', x: 3.65, z: .53, w: .6, d: .48 };
+  // The desk top fits here but its attached chair would cross the wall.
+  assert.deepEqual(inspect({ ...desk, rotY: Math.PI }), blocked('bounds'));
+  const proposal = proposePlacement({ ...piece, ...desk, anchor: 'north' });
+  assert.equal(proposal.item.d, .48);
+  assert.equal(proposal.gapsCm.north, 2);
+  // Television above a low console and light above a bedside table.
+  for (const kind of ['tvUnit', 'nightstand']) {
+    assert.deepEqual(inspect({ kind, x: .4, z: 1.42, h: .35 }), blocked('window'));
+  }
 });
 
 test('fixed kitchen, entrance cutout, radiators, duct and bathroom fittings block placements', () => {

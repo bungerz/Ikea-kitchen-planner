@@ -50,6 +50,9 @@ test('mocked prompt → draft → accepted design and purchases → resized mode
   assert.equal(state.items[0].uid, draft.uid);
   assert.equal(state.customLibrary[0].uid, draft.uid);
   assert.deepEqual(state.customLibrary[0].spec, accepted.item.spec);
+  assert.deepEqual(state.customLibrary[0].suggestion, { brand: 'Exemple', product: 'Alba' });
+  const copy = { ...state.customLibrary[0], kind: 'customParametric', room: 'ch3', uid: 'copy' };
+  assert.equal(row({ items: [copy], purchases: state.purchases }).unitPriceEur, null);
   assert.notEqual(state.customLibrary[0].spec, accepted.item.spec);
   assert.notEqual(accepted.item.spec, draft.spec);
   assert.equal(history.entries().length, 2);

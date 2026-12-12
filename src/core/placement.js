@@ -1,6 +1,6 @@
-import { APARTMENT_DIMS, ROOMS } from '../catalogs/furniture.js';
+import { APARTMENT_DIMS, ROOMS, IKEA_BEDS, IKEA_SOFAS } from '../catalogs/furniture.js';
 import {
-  getFootprintBounds, FIXED_OBSTACLES, APPLIANCE_ZONES, DOOR_SWINGS, TMA_TECHNICAL_POINTS
+  getItemFootprint, getFootprintBounds, FIXED_OBSTACLES, APPLIANCE_ZONES, DOOR_SWINGS, TMA_TECHNICAL_POINTS
 } from './floorplan.js';
 
 // Keep these spans aligned with the openings and sills in builders/apartment.js.
@@ -37,10 +37,45 @@ const clearance = .8;
 const inset = clearance / 2;
 const epsilon = 1e-8;
 const closetAccess = box(hallInset.maxX, hallInset.maxX + clearance, hallInset.minZ, hallInset.maxZ);
-const topOf = item => (item.y ?? 0) + (item.spec?.h ?? item.h ?? 1) * (item.kind === 'customGlb' ? item.scaleFactor ?? 1 : 1);
 const distance = (x, z, b) => Math.hypot(Math.max(0, b.minX - x, x - b.maxX), Math.max(0, b.minZ - z, z - b.maxZ));
 const intersects = (a,b,pad = 0) => a.maxX > b.minX - pad && a.minX < b.maxX + pad &&
   a.maxZ > b.minZ - pad && a.minZ < b.maxZ + pad;
+
+// Include attached accessories from buildGenericFurniture in the occupied
+// space without changing any saved product dimensions or anchor coordinates.
+function envelope(item) {
+  const fp = getItemFootprint(item);
+  if (item.kind === 'desk' || item.kind === 'wardrobe') {
+    const extra = item.kind === 'desk' ? Math.max(0, .505 - fp.d / 2) : .0275;
+    fp.d += extra;
+    fp.offsetZ = extra / 2;
+    if (item.kind === 'desk') fp.w = Math.max(fp.w, .44);
+  } else if (item.kind === 'plant') {
+    fp.w = Math.max(fp.w, .70);
+    fp.d = Math.max(fp.d, .58);
+  } else if (item.kind === 'floorLamp') {
+    const extra = Math.max(0, .25 - fp.w / 2);
+    fp.w += extra;
+    fp.offsetX = extra / 2;
+  }
+  return getFootprintBounds(item, fp);
+}
+
+function topOf(item) {
+  let height = item.spec?.h ?? item.h ?? .75;
+  switch (item.kind) {
+    case 'bed': height = (IKEA_BEDS.find(b => b.id === item.modelId) || IKEA_BEDS[0]).headboardH; break;
+    case 'sofa': height = (IKEA_SOFAS.find(s => s.id === item.modelId) || IKEA_SOFAS[0]).h; break;
+    case 'diningTable': height = .82; break; // chair backs
+    case 'customGlb': height *= item.scaleFactor ?? 1; break;
+    case 'nightstand': height += .27; break;
+    case 'tvUnit': height += .79; break;
+    case 'floorLamp': height += .03; break;
+    case 'desk': height = Math.max(height, .81); break;
+    case 'armchair': height = Math.max(height, .86); break;
+  }
+  return (item.y ?? 0) + height;
+}
 
 function roomData(item, items) {
   const room = ROOMS.find(r => r.id === item?.room);
@@ -49,7 +84,7 @@ function roomData(item, items) {
   const barriers = [...obstacles];
   for (const other of items) {
     if ((item.uid && other.uid === item.uid) || other.kind === 'rug') continue;
-    const b = getFootprintBounds(other);
+    const b = envelope(other);
     if (!intersects(room.bounds, b)) continue;
     if ((other.y ?? 0) < 2.05) barriers.push(b);
     if ((other.y ?? 0) < topOf(item) && topOf(other) > (item.y ?? 0)) obstacles.push(b);
@@ -64,7 +99,7 @@ function checkEnvelope(item, data) {
       [item.w, item.d, item.h, item.scaleFactor, item.spec?.w, item.spec?.d, item.spec?.h].some(
         n => n !== undefined && (!Number.isFinite(n) || n <= 0)
       )) return 'bounds';
-  const b = getFootprintBounds(item), { bounds: r } = data.room;
+  const b = envelope(item), { bounds: r } = data.room;
   const gaps = { west: b.minX - r.minX, east: r.maxX - b.maxX, north: b.minZ - r.minZ, south: r.maxZ - b.maxZ };
   if (!Object.values(gaps).every(Number.isFinite) || Math.min(...Object.values(gaps)) < -epsilon) return 'bounds';
   if (data.obstacles.some(o => intersects(o, b, .01)) || APPLIANCE_ZONES.some(o => intersects(o,b))) return 'collision';
@@ -188,53 +223,62 @@ export function inspectPlacement(item, items = []) {
   return inspect(item, roomData(item, items));
 }
 
+// Test one pose at a time. Most wall placements succeed before a search
+// across the floor is necessary. Positions are in metres, rounded to 1 mm.
+function* poses(item, data, anchor, items) {
+  // A changed anchor takes precedence even if the old pose still fits.
+  if (anchor === 'free' && item.uid && items.some(i => i.uid === item.uid) &&
+      Number.isFinite(item.x) && Number.isFinite(item.z)) yield { ...item };
+  const b = data.room.bounds;
+  const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+  const millimetres = v => Math.round(v * 1000) / 1000;
+  const candidate = (x, z, rotY) => ({ ...item, x: millimetres(x), z: millimetres(z), rotY });
+  const boundsAt = rotY => envelope({ ...item, x: 0, z: 0, rotY });
+  function against(side) {
+    const rotY = sides[side];
+    const { halfX, halfZ, centerX, centerZ } = boundsAt(rotY);
+    const x = side === 'west' ? b.minX + halfX + .02 : side === 'east' ? b.maxX - halfX - .02 : null;
+    const z = side === 'north' ? b.minZ + halfZ + .02 : side === 'south' ? b.maxZ - halfZ - .02 : null;
+    return p => candidate((x ?? p) - centerX, (z ?? p) - centerZ, rotY);
+  }
+  if (anchor === 'window') {
+    for (const [side, lo, hi, sill] of data.windows) {
+      if (sill >= topOf(item) + .02 - epsilon) yield against(side)((lo + hi) / 2);
+    }
+    return;
+  }
+  if (anchor === 'center') {
+    for (const angle of [0, Math.PI / 2]) {
+      const { centerX, centerZ } = boundsAt(angle);
+      yield candidate(cx - centerX, cz - centerZ, angle);
+    }
+    return;
+  }
+  for (const side of Object.keys(sides)) {
+    if (!['free', 'wall', side].includes(anchor)) continue;
+    const wall = against(side);
+    const mid = ['west', 'east'].includes(side) ? cz : cx;
+    yield wall(mid);
+    for (let step = 1; step <= 30; step++) {
+      yield wall(mid + step / 10);
+      yield wall(mid - step / 10);
+    }
+  }
+  if (anchor !== 'free') return;
+  for (const angle of [0, Math.PI / 2]) {
+    for (let x = b.minX + .2; x < b.maxX; x += .2) {
+      for (let z = b.minZ + .2; z < b.maxZ; z += .2) yield candidate(x, z, angle);
+    }
+  }
+}
+
 export function proposePlacement(item, items = [], variant = 0) {
   const data = roomData(item, items);
   if (!data) return { ok: false, reason: 'room' };
-  const b = data.room.bounds, cx = (b.minX + b.maxX)/2, cz = (b.minZ + b.maxZ)/2;
-  const anchor = ({left:'west',right:'east'})[item.anchor] || item.anchor || 'free';
-  const candidates = [];
-  const add = (x,z,rotY) => candidates.push({ ...item, x: Math.round(x*1000)/1000, z: Math.round(z*1000)/1000, rotY });
-  // Keep the body anchor used by saved layouts even for an asymmetric chaise.
-  const boundsAt = rotY => getFootprintBounds({ ...item, x: 0, z: 0, rotY });
-  const wall = (side, p) => {
-    const rotY = sides[side];
-    const {halfX,halfZ,centerX,centerZ} = boundsAt(rotY);
-    const x = side === 'west' ? b.minX + halfX + .02 : side === 'east' ? b.maxX - halfX - .02 : p;
-    const z = side === 'north' ? b.minZ + halfZ + .02 : side === 'south' ? b.maxZ - halfZ - .02 : p;
-    add(x - centerX, z - centerZ, rotY);
-  };
-  // Only free edits prefer the saved pose. An explicit anchor must be honoured
-  // even when an older position still fits, especially after changing rooms.
-  if (anchor === 'free' && item.uid && items.some(i => i.uid === item.uid) &&
-      Number.isFinite(item.x) && Number.isFinite(item.z)) candidates.push({ ...item });
-  if (anchor === 'window') {
-    for (const [side,lo,hi,sill] of data.windows) if (sill >= topOf(item) + .02 - epsilon) wall(side,(lo+hi)/2);
-    if (!candidates.length) return { ok: false, reason: 'window' };
-  } else if (anchor === 'center') {
-    for (const angle of [0, Math.PI/2]) {
-      const { centerX, centerZ } = boundsAt(angle);
-      add(cx - centerX, cz - centerZ, angle);
-    }
-  } else {
-    for (const side of Object.keys(sides)) {
-      if (!['free','wall',side].includes(anchor)) continue;
-      const mid = ['west','east'].includes(side) ? cz : cx;
-      wall(side,mid);
-      for (let step=1; step<=30; step++) {
-        wall(side,mid + step/10);
-        wall(side,mid - step/10);
-      }
-    }
-    if (anchor === 'free') {
-      for (const angle of [0,Math.PI/2]) {
-        for (let x=b.minX+.2;x<b.maxX;x+=.2) for (let z=b.minZ+.2;z<b.maxZ;z+=.2) add(x,z,angle);
-      }
-    }
-  }
+  const anchor = ({ left: 'west', right: 'east' })[item.anchor] || item.anchor || 'free';
   const seen = new Set();
-  let first = null, reason = 'bounds';
-  for (const candidate of candidates) {
+  let first = null, reason = anchor === 'window' ? 'window' : 'bounds';
+  for (const candidate of poses(item, data, anchor, items)) {
     const key = [candidate.x, candidate.z, candidate.rotY ?? 0].join('/');
     if (seen.has(key)) continue;
     seen.add(key);

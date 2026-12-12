@@ -32,6 +32,12 @@ function upsertTemplate(library, item, previous) {
   if (item.kind !== 'customParametric') return library;
   const { uid, label, promptSource, w, d, h, spec } = item;
   const template = { uid, label, promptSource, w, d, h, spec: structuredClone(spec) };
+  if (item.finish) template.finish = item.finish;
+  // A copy should still offer a search, without transferring the original order.
+  if (item.suggestion) {
+    const { brand, product } = item.suggestion;
+    template.suggestion = { brand: cleanText(brand), product: cleanText(product) };
+  }
   // v2 templates lacked a uid. Claim one only if the previous model matches.
   let index = library.findIndex(t => t.uid === uid);
   if (index < 0 && previous) {
