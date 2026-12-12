@@ -1,5 +1,6 @@
 import './styles/main.css';
 import './ui/shopping.css';
+import './features/preview.css';
 import './interaction/walk.css';
 import './interaction/selection.css';
 import { initWorkspace, setWorkspaceLocale } from './ui/workspace.js';
@@ -211,6 +212,7 @@ function initThree() {
   controls.addEventListener('start', () => { camTween = null; requestRender(); });
   controls.addEventListener('change', () => {
     requestRender();
+    if (state.autoHideWalls) syncExteriorWalls();
     if (rtActive && rayTracer) rayTracer.notifyCameraChanged();
   });
 
@@ -396,9 +398,20 @@ function rebuildSingleMovable(uid) {
   requestRender();
 }
 
+function syncExteriorWalls() {
+  const groups = apartmentShell.exteriorWallGroups;
+  if (!groups) return;
+  const mask = () => (groups.north.visible << 3) | (groups.south.visible << 2) |
+    (groups.east.visible << 1) | Number(groups.west.visible);
+  const old = mask();
+  camModes.setAutoHideWalls(state.autoHideWalls);
+  if (old !== mask()) notifyRayTracerGeometryChange();
+}
+
 function rebuildLights() {
   dynamicFixtureLights = buildLightFixtures(fixturesGroup, state.roomFixtures, state.lightingMode);
   if (rayTracer) Object.assign(rayTracer.lightRefs, { pendantLights: dynamicFixtureLights, roomFixtures: state.roomFixtures });
+  notifyRayTracerGeometryChange();
   requestRender();
 }
 
@@ -463,12 +476,13 @@ function setCurtainsVisible(visible) {
 }
 
 function setCeilingsVisible(visible) {
+  const changed = state.showCeilings !== Boolean(visible);
   state.showCeilings = Boolean(visible);
   if (apartmentShell?.ceilingGroup) apartmentShell.ceilingGroup.visible = state.showCeilings;
   if (cassiopeeEnv?.setUpperFloorsVisible) cassiopeeEnv.setUpperFloorsVisible(state.showCeilings);
   const lbl = document.getElementById('lbl-roof');
   if (lbl) lbl.textContent = state.showCeilings ? 'ON' : 'Cutaway';
-  notifyRayTracerGeometryChange();
+  if (changed) notifyRayTracerGeometryChange();
   requestRender();
 }
 
@@ -674,7 +688,7 @@ function mountPhotography() {
       camera.position.set(...view.pos);
       camera.lookAt(controls.target);
       camera.updateMatrixWorld(true);
-      camModes.updateAutoHideWalls();
+      syncExteriorWalls();
       if (sunset) {
         state.d65Override = false;
         state.sunHour = computeAmbillySun(state.sunSeason, state.sunHour).sunsetHour - 0.15;
@@ -686,7 +700,7 @@ function mountPhotography() {
       requestRender();
     },
     restoreScene() {
-      camModes.updateAutoHideWalls();
+      syncExteriorWalls();
       setCeilingsVisible(state.showCeilings);
       applyAmbillySun();
       renderTopBar(state);
@@ -1048,7 +1062,7 @@ function bindEvents() {
   });
   document.getElementById('btn-autowalls').addEventListener('click', () => {
     state.autoHideWalls = !state.autoHideWalls;
-    camModes.setAutoHideWalls(state.autoHideWalls);
+    syncExteriorWalls();
     document.getElementById('lbl-autowalls').textContent = state.autoHideWalls ? 'ON' : 'OFF';
     requestRender();
     showToast(state.autoHideWalls ? 'Auto-Hide exterior walls ON' : 'Auto-Hide exterior walls OFF');
@@ -1355,7 +1369,6 @@ function animate(now) {
     controls.target.lerpVectors(camTween.startTarget, camTween.endTarget, k);
     if (camTween.t >= 1) camTween = null;
     needsRender = true;
-    if (rtActive && rayTracer) rayTracer.notifyCameraChanged();
   }
 
   const benchmarking = !frozen && perfHud?.advance(now);

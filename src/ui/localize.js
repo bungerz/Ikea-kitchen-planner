@@ -207,7 +207,7 @@ function update(element, locale) {
   if (element.id === 'insp-title' && document.getElementById('insp-move-btn')) return;
   if (element.matches('[data-scenario], #top-budget-pill, [data-insp-action], [data-insp-rot]')) {
     applyLabel(element, 'title', locale);
-    if (element.matches('[data-insp-action], [data-insp-rot]')) element.setAttribute('aria-label', element.title);
+    if (element.title) element.setAttribute('aria-label', element.title);
   }
   if (element.id === 'insp-refine-input') applyLabel(element, 'placeholder', locale);
   if (element.matches('input, textarea')) return;

@@ -6,7 +6,6 @@ import { shoppingLabels } from '../core/shopping.js';
 import { inspectPlacement, proposePlacement } from '../core/placement.js';
 import { validateDesignItem } from '../ai/schema.js';
 import { commitDesign } from '../ai/transaction.js';
-import './preview.css';
 
 const reasons = {
   bounds: ['Le meuble sort de la pièce.', 'Outside the room.'],
@@ -30,7 +29,7 @@ export function fromTemplate(template, room) {
 }
 
 export function createPreview(api) {
-  const { scene, movableGroup, store, requestRender, tell } = api;
+  const { scene, movableGroup, store, requestRender } = api;
   const { state } = store;
   const t = (fr, en) => state.locale === 'fr' ? fr : en;
   const root = document.getElementById('ai-preview');
@@ -175,6 +174,7 @@ export function createPreview(api) {
     action(result.edit ? 'Appliquer la modification' : 'Placer et ajouter aux achats',
       result.edit ? 'Apply edit' : 'Place and add to shopping', accept, 'place');
     propose(result.item.anchor || 'free');
+    root.dispatchEvent(new Event('design-preview'));
     root.scrollIntoView({ block: 'nearest' });
   }
   return { show, refresh, clear };

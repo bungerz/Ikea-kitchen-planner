@@ -16,7 +16,7 @@
 #ai-preview button {
   flex: 1 1 auto;
   padding: 5px 8px;
-  min-width: 40px;
+  min-width: var(--control);
   min-height: var(--control);
   background: var(--ui-surface);
   border: 1px solid var(--ui-border-strong);

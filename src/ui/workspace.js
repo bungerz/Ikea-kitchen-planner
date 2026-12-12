@@ -86,6 +86,13 @@ function bindMenus() {
   // Shortcuts are toggled by existing menu and keyboard handlers. A native
   // dialog traps focus, makes the scene inert and restores the opener.
   const shortcuts = byId('shortcuts-modal');
+  byId('btn-shortcuts').addEventListener('click', () => {
+    const menu = byId('settings-menu');
+    if (menu.open) {
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
+  });
   const dialogState = new MutationObserver(() => {
     if (shortcuts.classList.contains('hidden')) shortcuts.close();
     else if (!shortcuts.open) shortcuts.showModal();
@@ -152,6 +159,7 @@ export function initWorkspace() {
   const drawer = byId('library-drawer');
   const inspector = byId('contextual-inspector');
   const photo = byId('photo-panel');
+  const preview = byId('ai-preview');
   const subbar = byId('mode-subbar');
   const rail = byId('left-rail');
   const handle = byId('sheet-handle');
@@ -164,6 +172,7 @@ export function initWorkspace() {
     canvas.setAttribute('aria-describedby', 'top-mode-hint');
     canvas.addEventListener('pointerdown', () => canvas.focus({ preventScroll: true }));
     canvas.addEventListener('click', () => {
+      if (!preview.matches(':empty')) return;
       if (!drawer.hidden && !inspector.classList.contains('inspector-closed')) byId('btn-close-drawer').click();
     });
   }
@@ -177,6 +186,11 @@ export function initWorkspace() {
 
   function applySheet() {
     const mobile = narrow() && !!app.dataset.task;
+    // Keep an export's framebuffer stable. Half and full have identical
+    // canvas dimensions, while collapsing would resize and cancel the job.
+    if (mobile && app.dataset.task === 'photo' && task.dataset.sheet === 'collapsed' && byId('btn-rt-photo').disabled) {
+      task.dataset.sheet = 'half';
+    }
     const expanded = mobile && task.dataset.sheet === 'full';
     byId('viewport').inert = expanded;
     byId('camera-modes').inert = expanded;
@@ -218,6 +232,22 @@ export function initWorkspace() {
     applySheet();
   }
   bindSheet(task, handle, applySheet);
+  preview.addEventListener('design-preview', () => {
+    if (!narrow()) return;
+    task.dataset.sheet = 'half';
+    applySheet();
+    const status = preview.querySelector('.draft-status');
+    if (!status) return;
+    // Dismiss the software keyboard and announce the placement result. Keep
+    // the move controls immediately after it in both the viewport and tab order.
+    status.tabIndex = -1;
+    status.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      if (!status.isConnected || app.dataset.task !== 'prompt') return;
+      const scroller = byId('library-scroll');
+      scroller.scrollTop += status.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+    });
+  });
   task.addEventListener('focusin', event => {
     if (!narrow() || !event.target.matches('textarea, input:is([type="text"], [type="search"], [type="password"], [type="url"], [type="number"])')) return;
     task.dataset.sheet = 'full';

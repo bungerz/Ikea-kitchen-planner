@@ -574,7 +574,9 @@ dialog::backdrop { background: #10251e83; }
 #app[data-compact] #top-bar {
   gap: 8px;
   padding-inline: calc(12px + var(--left-safe)) calc(12px + var(--right-safe));
+  container: header / inline-size;
 }
+#app[data-compact] #settings-menu .menu-items { width: min(316px, 100cqw); }
 #app[data-compact] :is(.brand, #top-budget-pill, .top-actions .action-label, #btn-commands, #left-rail [data-drawer="paint"], #left-rail [data-drawer="lights"], #left-rail [data-drawer="storage"]) { display: none; }
 #app[data-compact] #room-jump-select { width: min(212px, 52vw); }
 #app[data-compact] .top-actions { gap: 2px; }
@@ -652,6 +654,9 @@ dialog::backdrop { background: #10251e83; }
   #app[data-compact][data-task]:not([data-fold]) {
     --sheet: clamp(60px, min(43dvh, calc(var(--keyboard-height, 100dvh) - 328px)), 460px);
   }
+  #app[data-compact][data-task="prompt"]:not([data-fold]):has(#ai-preview:not(:empty)) {
+    --sheet: clamp(60px, min(48dvh, calc(100dvh - var(--rail) - var(--bar) - 148px)), 460px);
+  }
   #app[data-compact][data-task]:not([data-fold]):has([data-sheet="collapsed"]) { --sheet: 60px; }
   #app:not([data-fold]) #task-panel {
     border-left: none;
@@ -694,6 +699,10 @@ dialog::backdrop { background: #10251e83; }
   #app[data-compact] #btn-history { display: none; }
   #app[data-compact] #left-rail button { padding-inline: 1px; }
 }
+@container header (max-width: 337px) {
+  #app[data-compact] #btn-history, .room-picker [data-icon] { display: none; }
+  #app[data-compact] #room-jump-select { padding-inline-start: 10px; }
+}
 @media (max-height: 540px) {
   #app[data-compact] { --bar: calc(50px + var(--top-safe)); --rail: calc(52px + var(--bottom-safe)); }
   #app[data-compact] #left-rail button { height: 44px; font-size: .75rem; gap: 1px; }
@@ -716,4 +725,10 @@ dialog::backdrop { background: #10251e83; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+@media (forced-colors: active) {
+  :is(.studio-card-active, .studio-btn-active, [aria-selected="true"], [aria-current]) {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
 }
