@@ -11,7 +11,6 @@ import './features/studio.css';
 import { bindCatalogue } from './features/catalogue.js';
 import { createRenderer } from './render/renderer.js';
 import { getFootprintBounds, getItemFootprint } from './core/floorplan.js';
-import { mountColourPanel } from './render/colourPanel.js';
 import { buildScene } from './scene/buildScene.js';
 import { createDisplayManager } from './render/displayManager.js';
 import { bindDesign } from './features/design.js';
@@ -42,6 +41,7 @@ import { createDesignStore } from './core/state.js';
 import { bindProjectFiles, showSaveWarning } from './ui/projectFiles.js';
 import {
   renderAllPanels,
+  renderBudgetPanel,
   renderTheme,
   renderTopBar,
   renderCameraModeButtons,
@@ -54,7 +54,6 @@ import {
   renderLightsPanel,
   getAddTargetRoom
 } from './ui/panels.js';
-import { renderBudgetPanel } from './ui/budgetPanel.js';
 import { renderContextualInspector } from './ui/inspector.js';
 
 /* =========================================================================
@@ -181,6 +180,7 @@ function openDrawer(drawerId) {
     setToolMode('navigate', { silent: true });
   }
   renderLeftRailAndDrawer(state);
+  if (state.openDrawer === 'lights') void showColours();
   if (state.openDrawer === 'budget') {
     renderBudgetPanel(state, lastDiagnostics);
   }
@@ -1443,6 +1443,31 @@ function animate(now) {
   }
 }
 
+async function showColours() {
+  if (colours) return;
+  const host = document.getElementById('lighting-extras');
+  try {
+    const { mountColourPanel } = await import('./render/colourPanel.js');
+    if (colours) return;
+    colours = mountColourPanel(host, {
+      renderer, getLocale: () => state.locale,
+      canMeasure: () => !rtActive && !display.lost && !tracePending,
+      onToneChange() { rayTracer?.redrawDisplayOnly?.(); requestRender(); },
+      setLighting(mode) {
+        sunPlaying = false;
+        document.getElementById('btn-sun-play').textContent = '▶ Play';
+        state.d65Override = mode === 'd65';
+        if (mode === 'winter') { state.sunSeason = 'winter'; state.sunHour = 18; }
+        renderLightsPanel(state);
+        applyAmbillySun();
+        store.commit('Éclairage');
+      }
+    });
+  } catch {
+    host.textContent = state.locale === 'fr' ? 'Mires non disponibles.' : 'Charts unavailable.';
+  }
+}
+
 function syncLocale() {
   setWorkspaceLocale(state.locale);
   localizeDynamic(state.locale);
@@ -1462,21 +1487,6 @@ async function boot() {
   initCommands({ store, refreshDesign, flyToView, setToolMode, openDrawer });
   display.sync();
   studio = mountPhotography();
-  const colourRoot = document.getElementById('lighting-extras');
-  colours = mountColourPanel(colourRoot, {
-    renderer, getLocale: () => state.locale,
-    canMeasure: () => !rtActive && !display.lost && !tracePending,
-    onToneChange() { rayTracer?.redrawDisplayOnly?.(); requestRender(); },
-    setLighting(mode) {
-      sunPlaying = false;
-      document.getElementById('btn-sun-play').textContent = '▶ Play';
-      state.d65Override = mode === 'd65';
-      if (mode === 'winter') { state.sunSeason = 'winter'; state.sunHour = 18; }
-      renderLightsPanel(state);
-      applyAmbillySun();
-      store.commit('Éclairage');
-    }
-  });
   syncLocale();
   const query = new URLSearchParams(location.search);
   const autoRun = query.get('benchmark') === '1';

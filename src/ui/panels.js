@@ -19,7 +19,29 @@ import { loadScenarios } from '../core/state.js';
 import { computeRoomWallAreaM2 } from '../core/floorplan.js';
 import { computeApartmentBudget } from '../core/budget.js';
 import { TOOL_MODES, TOOL_MODE_ORDER } from '../core/toolModes.js';
-import { renderBudgetPanel } from './budgetPanel.js';
+
+// Load editing and print controls only when requested. A slow chunk must not
+// replace newer filters or a different drawer after a scenario change.
+let shopping, shoppingRevision = 0;
+export async function renderBudgetPanel(state, diagnostics) {
+  if (state.openDrawer !== 'budget') return;
+  const revision = ++shoppingRevision;
+  if (!shopping) {
+    const host = document.getElementById('budget-content');
+    host.textContent = state.locale === 'fr' ? 'Chargement…' : 'Loading…';
+    try {
+      shopping = await import('./budgetPanel.js');
+    } catch {
+      if (revision === shoppingRevision) host.textContent = state.locale === 'fr'
+        ? 'Liste indisponible. Rouvrez ce panneau pour réessayer.'
+        : 'List unavailable. Reopen this panel to try again.';
+      return;
+    }
+  }
+  if (revision === shoppingRevision && state.openDrawer === 'budget') {
+    shopping.renderBudgetPanel(state, diagnostics);
+  }
+}
 
 export function getAddTargetRoom(state) {
   if (['ch3', 'ch1', 'ch2', 'sejour', 'entree', 'loggia'].includes(state.activeView)) return state.activeView;
