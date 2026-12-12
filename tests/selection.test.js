@@ -126,3 +126,13 @@ test('a magnetic edge displays a guide at the snapped clearance', () => {
   assert.equal(m._dimOverlay.getObjectByName('snap-north'), undefined);
   emit('pointerup');
 });
+
+test('copy keeps a group together, away from originals, or refuses the whole operation', async () => {
+  const { copyOffset } = await import('../src/interaction/selection.js');
+  const group = [1.4, 2.4].map(x => ({ room: 'ch3', kind: 'plant', x, z: 1.6, w: .4, d: .4 }));
+  const offset = copyOffset(group, group, item => item);
+  assert.ok(offset && (Math.abs(offset.dx) >= .4 || Math.abs(offset.dz) >= .4));
+  const full = [...group, { kind: 'customParametric', x: 2.5, z: 1.5, w: 6, d: 4 }];
+  assert.equal(copyOffset(group, full, item => item), null);
+  assert.deepEqual(group.map(item => item.x), [1.4, 2.4]);
+});

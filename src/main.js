@@ -26,6 +26,7 @@ import {
 import { buildFurnitureItemMesh, buildLightFixtures } from './builders/furniture3d.js';
 import { parseGlbFile, hydrateGlbCache } from './builders/richComponent3d.js';
 import { FurnitureManipulator } from './interaction/manipulator.js';
+import { copyOffset } from './interaction/selection.js';
 import { fitCutaway } from './interaction/framing.js';
 import { CameraModeController } from './interaction/cameraModes.js';
 import { TapeMeasureTool } from './interaction/tapeMeasure.js';
@@ -858,9 +859,12 @@ function rotateSelected(rad) {
 function duplicateSelected() {
   const ids = new Set(manipulator.selectedUids);
   if (!ids.size) return;
-  const clones = state.items.filter(item => ids.has(item.uid)).map((item, index) => ({
+  const source = state.items.filter(item => ids.has(item.uid));
+  const offset = copyOffset(source, state.items, getFootprintForItem);
+  if (!offset) return showToast(state.locale === 'fr' ? 'Pas de place pour la copie.' : 'No room for this copy.');
+  const clones = source.map((item, index) => ({
     ...structuredClone(item), uid: 'dup-' + Date.now().toString(36) + '-' + index,
-    x: item.x + 0.35, z: item.z + 0.35
+    x: item.x + offset.dx, z: item.z + offset.dz
   }));
   state.items.push(...clones);
   for (const clone of clones) rebuildSingleMovable(clone.uid);
