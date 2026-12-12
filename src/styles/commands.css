@@ -1,0 +1,60 @@
+#command-palette[open], #history-panel[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(590px, calc(var(--keyboard-height, 100dvh) - 36px));
+}
+#command-palette .panel-heading, #history-panel .panel-heading {
+  border: none;
+  padding: 10px 12px 8px 18px;
+}
+#command-palette input[type="search"] {
+  margin: 0 16px 10px;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+#command-palette input::placeholder { color: var(--ui-muted); }
+#command-palette [role="status"] { padding: 12px 18px 22px; color: var(--ui-muted); }
+#command-results, #history-panel ol {
+  padding: 7px 10px 12px;
+  border-top: 1px solid var(--ui-border);
+  min-height: 0;
+}
+#command-results [role="option"], #history-panel li button {
+  width: 100%;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
+  text-align: left;
+  gap: 8px;
+  min-height: var(--control);
+  cursor: pointer;
+  border-radius: var(--radius);
+  font-weight: 600;
+  font-size: .9375rem;
+  padding: 9px;
+  overflow-wrap: anywhere;
+}
+#history-panel li button { grid-template-columns: 28px minmax(0, 1fr) auto; }
+#command-results [role="option"]:hover, #history-panel li button:hover { background: var(--ui-subtle); }
+#command-results [aria-selected="true"], #history-panel li button[aria-current] {
+  color: var(--ui-accent);
+  background: var(--ui-accent-soft);
+  box-shadow: inset 0 0 0 2px var(--ui-accent);
+}
+#command-results small, #history-panel small {
+  font-size: .8125rem;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+#command-results kbd, #history-panel strong {
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: .8125rem;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+}
+@media (max-height: 380px) {
+  #command-palette .panel-heading, #history-panel .panel-heading { padding-block: 0; }
+}

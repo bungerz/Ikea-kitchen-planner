@@ -1,3 +1,4 @@
+import { escapeHtml } from './html.js';
 /* =========================================================================
  * FLOATING CONTEXTUAL INSPECTOR (RIGHT EDGE, 300px)
  * Appears ONLY when an item, kitchen, or wall is selected — keeps 95%+ of
@@ -214,14 +215,14 @@ export function renderContextualInspector(state, selection, clearance = null) {
       <div class="space-y-2.5">
         <div class="flex flex-wrap gap-1">
           ${def.finishes.map(f => `
-            <button data-insp-bed-fin="${f.id}" data-insp-uid="${item.uid}" type="button" class="flex items-center gap-1 px-2 py-1 rounded-lg studio-surface text-[10px] font-semibold cursor-pointer ${item.finish === f.id ? 'studio-card-active' : ''}">
+            <button data-insp-bed-fin="${f.id}" data-insp-uid="${escapeHtml(item.uid)}" type="button" class="flex items-center gap-1 px-2 py-1 rounded-lg studio-surface text-[10px] font-semibold cursor-pointer ${item.finish === f.id ? 'studio-card-active' : ''}">
               <span class="w-3 h-3 rounded-full border border-black/15" style="background:${f.hex}"></span>${f.label}
             </button>
           `).join('')}
         </div>
         <div class="grid grid-cols-2 gap-1.5 max-h-[34dvh] overflow-y-auto studio-scroll pr-0.5">
           ${IKEA_BEDS.map(b => `
-            <button data-insp-bed-model="${b.id}" data-insp-uid="${item.uid}" type="button" class="p-1.5 rounded-xl studio-surface text-left cursor-pointer ${item.modelId === b.id ? 'studio-card-active' : ''}">
+            <button data-insp-bed-model="${b.id}" data-insp-uid="${escapeHtml(item.uid)}" type="button" class="p-1.5 rounded-xl studio-surface text-left cursor-pointer ${item.modelId === b.id ? 'studio-card-active' : ''}">
               <div class="text-[10.5px] font-bold truncate">${b.series}</div>
               <div class="text-[9px] text-studio-muted">${Math.round(b.outerW * 100)}×${Math.round(b.outerL * 100)} · ${b.priceEur}€</div>
             </button>

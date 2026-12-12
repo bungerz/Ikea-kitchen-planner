@@ -1,4 +1,9 @@
 import './styles/main.css';
+import './interaction/walk.css';
+import './interaction/selection.css';
+import { initWorkspace, setWorkspaceLocale } from './ui/workspace.js';
+import { initCommands } from './ui/commands.js';
+import { localizeDynamic } from './ui/localize.js';
 import { mountStudio } from './features/studio.js';
 import './features/studio.css';
 import { bindCatalogue } from './features/catalogue.js';
@@ -139,6 +144,7 @@ function setToolMode(mode, { silent = false } = {}) {
 
   // In Studio mode, hide editing drawers/selection cleanly so the scene shines
   if (mode === 'studio') {
+    state.openDrawer = null;
     if (manipulator?.selectedUid) manipulator.select(null, { silent: true });
     currentSelection = null;
   } else if (mode === 'paint') {
@@ -228,6 +234,7 @@ function initThree() {
       requestRender();
     }
   });
+  camModes.attachWalkControls(document.getElementById('walk-controls'));
   camModes.setToolMode(state.toolMode);
 
   // 3D Tape Measure Tool (Mode 4 / M)
@@ -306,8 +313,9 @@ function initThree() {
     onTransformLive: () => {
       requestRender();
     },
-    onTransformEnd: () => {
-      store.commit('Déplacement');
+    onTransformEnd: (item, action) => {
+      const en = state.locale === 'en';
+      store.commit(action === 'rotate' ? (en ? 'Rotate' : 'Rotation') : (en ? 'Move' : 'Déplacement'));
       refreshOverlaysAndDiagnostics();
       notifyRayTracerGeometryChange();
     },
@@ -315,6 +323,7 @@ function initThree() {
       updateInspectorClearanceText(clearance);
     }
   });
+  manipulator.attachSelectionControls(document.getElementById('workspace-tools'), () => setToolMode('arrange', { silent: true }));
   manipulator.syncToolMode(state.toolMode);
 
   rebuildAllMovables();
@@ -598,6 +607,7 @@ function refreshDesign() {
   refreshOverlaysAndDiagnostics();
   renderAllPanels(state, lastDiagnostics, getDockExtra());
   refreshInspector();
+  syncLocale();
   notifyRayTracerGeometryChange();
   void hydrateAssets();
 }
@@ -642,11 +652,7 @@ function renderAndSavePhoto() {
 }
 
 function mountPhotography() {
-  let root = document.querySelector('#studio-extras');
-  if (!root) {
-    root = document.createElement('section');
-    document.getElementById('rt-hud').append(root);
-  }
+  const root = document.getElementById('studio-extras');
   return mountStudio(root, {
     renderer, store, camera, controls, getTracer: () => rtActive ? rayTracer : null,
     startTrace: toggleRayTracing, requestRender, syncDisplay: () => display.sync(), showToast,
@@ -801,50 +807,37 @@ function showToast(msg) {
 }
 
 function rotateSelected(rad) {
-  const item = state.items.find(i => i.uid === manipulator.selectedUid);
-  if (!item) return;
-  item.rotY = (item.rotY || 0) + rad;
-  const mesh = movableGroup.children.find(m => m.userData.uid === item.uid);
-  if (mesh) {
-    mesh.rotation.y = item.rotY;
-    manipulator.updateSelectionVisual();
-    updateInspectorClearanceText(manipulator.computeClearance(item, mesh));
-  }
-  store.commit('Rotation');
-  refreshOverlaysAndDiagnostics();
-  notifyRayTracerGeometryChange();
+  manipulator.rotateSelected(rad);
 }
 
 function duplicateSelected() {
-  const item = state.items.find(i => i.uid === manipulator.selectedUid);
-  if (!item) return;
-  const clone = JSON.parse(JSON.stringify(item));
-  clone.uid = `dup-${Date.now().toString(36)}`;
-  clone.x = Math.min(10.8, item.x + 0.35);
-  clone.z = Math.min(10.7, item.z + 0.35);
-  state.items.push(clone);
-  rebuildSingleMovable(clone.uid);
-  manipulator.select(clone.uid);
-  store.commit('Copie');
+  const ids = new Set(manipulator.selectedUids);
+  if (!ids.size) return;
+  const clones = state.items.filter(item => ids.has(item.uid)).map((item, index) => ({
+    ...structuredClone(item), uid: 'dup-' + Date.now().toString(36) + '-' + index,
+    x: item.x + 0.35, z: item.z + 0.35
+  }));
+  state.items.push(...clones);
+  for (const clone of clones) rebuildSingleMovable(clone.uid);
+  manipulator.selectMany(clones.map(item => item.uid));
+  store.commit(state.locale === 'en' ? 'Copy' : 'Copie');
   notifyRayTracerGeometryChange();
-  showToast(`Duplicated ${item.label}`);
+  showToast(state.locale === 'en' ? 'Copied · ' + clones.length : 'Copie · ' + clones.length);
 }
 
 function deleteSelected() {
-  const uid = manipulator.selectedUid;
-  if (!uid) return;
-  const idx = state.items.findIndex(i => i.uid === uid);
-  if (idx >= 0) {
-    const removed = state.items.splice(idx, 1)[0];
-    manipulator.select(null);
-    setSelection(null);
-    rebuildAllMovables();
-    store.commit('Suppression');
-    refreshOverlaysAndDiagnostics();
-    renderAllPanels(state, lastDiagnostics, getDockExtra());
-    notifyRayTracerGeometryChange();
-    showToast(`Removed ${removed.label}`);
-  }
+  const ids = new Set(manipulator.selectedUids);
+  if (!ids.size) return;
+  manipulator.select(null);
+  state.items = state.items.filter(item => !ids.has(item.uid));
+  for (const uid of ids) delete state.purchases['item:' + uid];
+  setSelection(null);
+  rebuildAllMovables();
+  store.commit(state.locale === 'en' ? 'Delete' : 'Suppression');
+  refreshOverlaysAndDiagnostics();
+  renderAllPanels(state, lastDiagnostics, getDockExtra());
+  notifyRayTracerGeometryChange();
+  showToast(state.locale === 'en' ? 'Removed · ' + ids.size : 'Suppression · ' + ids.size);
 }
 
 function findFreeSpotInRoom(roomId, w, d) {
@@ -1035,23 +1028,23 @@ function bindEvents() {
     camModes.setMode('orbit');
     flyToView('cutaway');
   } });
-  let tierControl = document.querySelector('#quality-select');
-  if (!tierControl) {
-    tierControl = document.createElement('select');
-    tierControl.id = 'quality-select';
-    tierControl.setAttribute('aria-label', 'Qualité · Quality');
-    for (const tier of ['auto', 'ultra', 'high', 'mobile', 'battery']) tierControl.add(new Option(tier.toUpperCase(), tier));
-    document.getElementById('btn-postfx').after(tierControl);
-  }
-  {
-    tierControl.value = state.qualityTier;
-    tierControl.addEventListener('change', () => {
-      state.qualityTier = tierControl.value;
-      display.setTier(state.qualityTier);
-      store.save();
-      showToast(display.tier.toUpperCase());
-    });
-  }
+  const tierControl = document.getElementById('quality-select');
+  tierControl.value = state.qualityTier;
+  tierControl.addEventListener('change', () => {
+    state.qualityTier = tierControl.value;
+    display.setTier(state.qualityTier);
+    applyAmbillySun();
+    store.save();
+    showToast(display.tier.toUpperCase());
+  });
+  document.getElementById('locale-select').addEventListener('change', event => {
+    state.locale = event.currentTarget.value;
+    store.save();
+    renderAllPanels(state, lastDiagnostics, getDockExtra());
+    refreshInspector();
+    syncLocale();
+    manipulator.updateSelectionVisual();
+  });
 
   document.getElementById('top-budget-pill').addEventListener('click', () => openDrawer('budget'));
 
@@ -1477,17 +1470,25 @@ function animate(now) {
   }
 }
 
+function syncLocale() {
+  setWorkspaceLocale(state.locale);
+  localizeDynamic(state.locale);
+  studio?.refresh();
+  colours?.refresh();
+  if (rtActive) updateRtHudControls();
+}
+
 async function boot() {
+  document.documentElement.lang = state.locale;
   initThree();
   renderAllPanels(state, lastDiagnostics, getDockExtra());
   refreshInspector();
   bindEvents();
+  initWorkspace();
+  initCommands({ store, refreshDesign, flyToView, setToolMode, openDrawer });
+  display.sync();
   studio = mountPhotography();
-  let colourRoot = document.querySelector('#lighting-extras');
-  if (!colourRoot) {
-    colourRoot = document.createElement('section');
-    document.getElementById('panel-lights').append(colourRoot);
-  }
+  const colourRoot = document.getElementById('lighting-extras');
   colours = mountColourPanel(colourRoot, {
     renderer, getLocale: () => state.locale,
     canMeasure: () => !rtActive && !display.lost && !tracePending,
@@ -1502,6 +1503,7 @@ async function boot() {
       store.commit('Éclairage');
     }
   });
+  syncLocale();
   const query = new URLSearchParams(location.search);
   const autoRun = query.get('benchmark') === '1';
   if (autoRun) await Promise.all([loadExterior(), hydrateAssets()]);

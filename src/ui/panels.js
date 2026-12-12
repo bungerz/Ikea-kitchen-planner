@@ -1,3 +1,4 @@
+import { escapeHtml } from './html.js';
 /* =========================================================================
  * CANVAS-FIRST SPATIAL STUDIO UI RENDERERS
  * Renders: Top Header, Left Icon Rail & Slide-Out Library Drawer,
@@ -503,8 +504,8 @@ export function renderPromptPanel(state) {
     libEl.innerHTML = state.customLibrary.map((c, idx) => `
       <div class="flex items-center justify-between gap-2 p-2 rounded-xl studio-subtle">
         <div class="min-w-0">
-          <div class="text-[11px] font-bold truncate">${c.label}</div>
-          <div class="text-[9.5px] text-studio-muted truncate">"${c.promptSource || 'Custom 3D'}"</div>
+          <div class="text-[11px] font-bold truncate">${escapeHtml(c.label)}</div>
+          <div class="text-[9.5px] text-studio-muted truncate">"${escapeHtml(c.promptSource || 'Custom 3D')}"</div>
         </div>
         <button data-respawn-idx="${idx}" type="button" class="shrink-0 px-2 py-1 rounded-lg studio-btn-active text-[10px] font-semibold cursor-pointer">+ Spawn</button>
       </div>
