@@ -1,3 +1,4 @@
+import { planHalfSize } from './framing.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { APARTMENT_DIMS } from '../core/floorplan.js';
@@ -163,8 +164,7 @@ export class CameraModeController {
     this.perspCamera.aspect = aspect;
     this.perspCamera.updateProjectionMatrix();
 
-    const halfH = this.orthoFrustum / 2;
-    const halfW = halfH * aspect;
+    const { halfH, halfW } = planHalfSize(this.orthoFrustum, aspect);
     this.orthoCamera.left = -halfW;
     this.orthoCamera.right = halfW;
     this.orthoCamera.top = halfH;

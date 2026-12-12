@@ -27,6 +27,7 @@ import {
 import { buildFurnitureItemMesh, buildLightFixtures } from './builders/furniture3d.js';
 import { parseGlbFile, hydrateGlbCache } from './builders/richComponent3d.js';
 import { FurnitureManipulator } from './interaction/manipulator.js';
+import { fitCutaway } from './interaction/framing.js';
 import { CameraModeController } from './interaction/cameraModes.js';
 import { TapeMeasureTool } from './interaction/tapeMeasure.js';
 import {
@@ -343,7 +344,21 @@ function initThree() {
 
   display = createDisplayManager({
     renderer, viewport: document.getElementById('viewport'), postPipeline, sunLight,
-    setAspect: (w, h) => camModes.setAspect(w, h),
+    setAspect(w, h) {
+      // Preserve user pans and zooms. Only follow the preset on posture change.
+      const fit = state.activeView === 'cutaway' && camModes.mode === 'orbit' && !rtActive;
+      const previous = display ? fitCutaway(camera.aspect) : OVERVIEW_CAMERAS.cutaway;
+      const matching = (pos, target) => fit &&
+        pos.distanceToSquared(new THREE.Vector3(...previous.pos)) < 1e-5 &&
+        target.distanceToSquared(new THREE.Vector3(...previous.target)) < 1e-5;
+      camModes.setAspect(w, h);
+      if (camTween && matching(camTween.endPos, camTween.endTarget)) {
+        camTween.endPos.set(...fitCutaway(camera.aspect).pos);
+      } else if (!camTween && matching(camera.position, controls.target)) {
+        camera.position.set(...fitCutaway(camera.aspect).pos);
+        camera.lookAt(controls.target);
+      }
+    },
     getTracer: () => rayTracer?.active ? rayTracer : null,
     requestRender, tier: state.qualityTier, effects: state.postFxQuality,
     onLost() {
@@ -570,7 +585,7 @@ function flyToView(viewKey) {
   let wantCeilings = false;
 
   if (viewKey === 'cutaway') {
-    camSpec = OVERVIEW_CAMERAS.cutaway;
+    camSpec = fitCutaway(camera.aspect);
     wantCeilings = false;
   } else {
     const r = ROOMS.find(rm => rm.id === viewKey);
