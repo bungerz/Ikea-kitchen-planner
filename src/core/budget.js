@@ -54,6 +54,7 @@ export function estimateItemPriceEur(item) {
 export function furnitureLine(item, fr = false) {
   const model = definition(item);
   let size = [item.w, item.d, item.h];
+  if (item.kind === 'customGlb') size = size.map(metres => metres * (item.scaleFactor ?? 1));
   if (model) {
     if (item.kind === 'bed') size = [model.outerW, model.outerL, model.headboardH];
     if (item.kind === 'sofa') {

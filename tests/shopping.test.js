@@ -63,7 +63,7 @@ test('the 45.46 m² case is rounded only after pot count and shared paint is cou
 test('AI suggestions cannot invent price, direct links or references, custom allowances are explicit', () => {
   const state = createDefaultState();
   state.items = [
-    { uid: 'a', room: 'ch1', kind: 'customGlb', label: 'Imported' },
+    { uid: 'a', room: 'ch1', kind: 'customGlb', label: 'Imported', w: 1, d: .4, h: .8, scaleFactor: 1.5 },
     { uid: 'b', room: 'ch1', kind: 'customParametric', label: 'Console', w: 1, d: .4, h: .8 },
     { uid: 'c', room: 'ch1', kind: 'customParametric', label: 'Cabinet', priceEur: 149,
       suggestion: { brand: 'IKEA', product: 'BESTÅ', reference: 'invented', url: 'https://example.com', priceEur: 99 } }
@@ -72,6 +72,7 @@ test('AI suggestions cannot invent price, direct links or references, custom all
   const [imported, custom, suggestion] = budget.lines;
   assert.equal(imported.unitPriceEur, null);
   assert.equal(imported.totalEur, null);
+  assert.equal(imported.dimensions, '150 × 60 × 120');
   assert.equal(custom.brand, 'Custom / to be made');
   assert.equal(custom.dimensions, '100 × 40 × 80');
   assert.match(lineNotes(custom, 'en'), /Rough estimate/);

@@ -56,6 +56,18 @@ test('unversioned layouts preserve GLB references even when IndexedDB is absent'
   assert.deepEqual(serializeDesignPayload(state).items, [glb]);
 });
 
+test('v2 shared library edits repair cached dimensions without relaxing v3 validation', () => {
+  const template = { w: 1.2, d: 0.4, h: 0.48, spec: { w: 1.5, d: 0.4, h: 0.48, recipe: 'entry-bench' } };
+  const placed = { ...template, kind: 'customParametric', uid: 'bench', x: 1, z: 2 };
+  const design = { ...v2, items: [placed], customLibrary: [template] };
+  const migrated = mergeAndValidateState(design);
+  assert.equal(migrated.items[0].w, 1.5);
+  assert.equal(migrated.customLibrary[0].spec.parts[0].size[0], 1.5);
+  assert.equal(migrated.customLibrary[0].w, 1.5);
+  assert.equal(template.w, 1.2);
+  assert.throws(() => mergeAndValidateState({ ...design, schemaVersion: 3 }), /Inconsistent/);
+});
+
 test('quota errors recover legacy data in memory and never report a successful save', () => {
   const db = storage({ [LEGACY_STORAGE_KEY]: JSON.stringify(v2), [LEGACY_SCENARIOS_KEY]: JSON.stringify({ B: slot }) });
   db.setItem = () => { throw new Error('quota'); };
@@ -120,7 +132,7 @@ test('one history step preserves geometry, custom library and purchase details t
   const state = store.state;
   const prior = state.items.length;
   state.items.push({ uid: 'desk', kind: 'desk', room: 'ch3', x: 2, z: 1 });
-  state.customLibrary.push({ label: 'Desk', spec: { w: 1.6 } });
+  state.customLibrary.push({ label: 'Desk', spec: { w: 1.6, d: 0.5, h: 0.75, recipe: 'desk' } });
   state.purchases['item:desk'] = { status: 'ordered', qty: 1 };
   state.qualityTier = 'mobile';
   state.locale = 'en';
