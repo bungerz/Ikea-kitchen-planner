@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { distantFacade, distantRidge } from './distantViews.js';
 import {
   getExteriorConcreteTextures,
   getCourtyardPaverTexture,
@@ -164,7 +165,12 @@ function buildSchematicResidence({
   }
 
   g.position.set(x, groundY, z);
-  if (hideInRT) markHideInRT(g);
+  if (hideInRT) {
+    const group = distantFacade(g, {
+      w, d, h: totalH + parapetH, colsX, colsZ, floors, color: bodyMat.color
+    });
+    return { group, totalH };
+  }
   return { group: g, totalH };
 }
 
@@ -213,8 +219,7 @@ function buildAlpineRidge3D(profile, { depth = 42, heightScale = 30, material, r
   geo.computeVertexNormals();
 
   const mesh = new THREE.Mesh(geo, material);
-  mesh.userData.hideInRT = true;
-  return mesh;
+  return distantRidge(mesh, profile, heightScale, ridgeShiftZ);
 }
 
 /**

@@ -53,6 +53,7 @@ function orbit(width, height) {
     camera.position.set(...orbitPosition(view, i * ORBIT_MS / 120));
     camera.lookAt(...view.target);
     camera.updateMatrixWorld();
+    scene.traverse(obj => { if (obj.isLOD && obj.autoUpdate) obj.update(camera); });
     const matrix = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     return count(scene, new THREE.Frustum().setFromProjectionMatrix(matrix));
   });

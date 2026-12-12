@@ -81,7 +81,7 @@ const IS_MOBILE_DEVICE = typeof navigator !== 'undefined' && /Android|iPhone|iPa
  * Completely bypasses gl.generateMipmap() on immutable SRGB8_ALPHA8 textures (Three.js r181
  * Android Chrome / ANGLE driver bug #32246 where mip levels > 0 read corrupted blue/black VRAM).
  */
-function buildSrgbDataTexture(canvas, { repX = 1, repY = 1, wrap = true } = {}) {
+export function buildSrgbDataTexture(canvas, { repX = 1, repY = 1, wrap = true } = {}) {
   if (!canvas || !canvas.width || !canvas.height) return null;
   const ctx = canvas.getContext && canvas.getContext('2d');
   if (!ctx || typeof ctx.getImageData !== 'function') return null;
