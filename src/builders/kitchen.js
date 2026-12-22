@@ -168,7 +168,9 @@ export class KitchenBuilder {
     const cornerTall = new THREE.Mesh(new THREE.BoxGeometry(0.50, 2.32, 0.64), carcassMat);
     cornerTall.position.set(5.22, PLINTH_H + 1.16, NORTH_Z + 0.32);
     this.root.add(cornerTall);
-    this._regFront({ w: 0.50, h: 2.32, x: 5.22, y: PLINTH_H + 1.16, z: NORTH_Z + 0.65, rotY: 0, kind: 'door', gripEdge: 'none', handle: { dir: 'v', len: 0.16, ox: -0.19, oy: 0.0 } });
+    // The east run stands right in front of this corner, so only the part above
+    // the worktop can open. The east wall units block a hinge on the right.
+    this._regFront({ w: 0.50, h: 1.46, x: 5.22, y: 1.67, z: NORTH_Z + 0.65, rotY: 0, kind: 'door', gripEdge: 'none', handle: { dir: 'v', len: 0.16, ox: 0.19, oy: -0.45 } });
 
     /* ---- 2. EAST WALL RUN (X = 5.48, facing West -X, Z = 3.80..5.37) ---- */
     const eastBase = new THREE.Mesh(new THREE.BoxGeometry(0.58, BASE_H - 0.045, 1.57), carcassMat);

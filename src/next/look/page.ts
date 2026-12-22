@@ -12,15 +12,17 @@ import type { StillRenderer } from './stillRenderer';
 
 /* Look test: the same room, camera and time of day in the v3 pipeline and in the
  * proposed one. The page runs the new one and shows stills of the old one. For captures:
- * ?mode=before|after, ?view=cuisine|sejour, ?bare=1. */
+ * ?mode=before|after, ?view=cuisine|sejour|meubles, ?bare=1. */
 
 const query = new URLSearchParams(location.search);
 const mode = query.get('mode') === 'before' ? 'before' : 'after';
 const VIEWS: Record<string, [number[], number[], number]> = {
   sejour: [[2.3, 1.55, 8.35], [3.35, 1.0, 4.3], 60],
+  meubles: [[2.75, 1.5, 8.2], [4.75, .62, 6.55], 60],
   cuisine: [[1.75, 1.5, 5.35], [4.6, 1.1, 3.9], 58]
 };
-let viewId = query.get('view') === 'sejour' ? 'sejour' : 'cuisine';
+let furnish = (_on: boolean) => {};
+let viewId = Object.hasOwn(VIEWS, query.get('view') ?? '') ? query.get('view')! : 'cuisine';
 document.body.classList.toggle('bare', query.has('bare'));
 const status = document.getElementById('status')!;
 
@@ -31,8 +33,10 @@ function bindControls(show: () => void) {
   const sync = (before: boolean) => {
     // The still only matches the starting camera, so go back there first.
     show();
-    old.src = `./look/avant-${viewId}.jpg`;
+    const hasStill = viewId !== 'meubles';
+    if (hasStill) old.src = `./look/avant-${viewId}.jpg`;
     old.hidden = !before;
+    (compare as HTMLButtonElement).disabled = !hasStill;
     compare.setAttribute('aria-pressed', String(before));
     for (const b of views) b.setAttribute('aria-pressed', String(b.dataset.view === viewId));
   };
@@ -64,6 +68,7 @@ async function start() {
   parts.apartmentShell.studioGroundPlane.visible = false;
   parts.overlays?.group && (parts.overlays.group.visible = false);
 
+  let still: StillRenderer | undefined, dirty = true;
   controls.maxDistance = 7;
   const show = () => {
     const [position, target, fov] = VIEWS[viewId];
@@ -72,11 +77,12 @@ async function start() {
     controls.target.fromArray(target);
     camera.updateProjectionMatrix();
     controls.update();
+    furnish(viewId === 'meubles');
+    still?.reset();
   };
   show();
   bindControls(show);
 
-  let still: StillRenderer | undefined, dirty = true;
   if (mode === 'before') {
     // Same values as applyAmbillySun() in src/main.js.
     scene.background = sunData.skyHorizon.clone();
@@ -92,7 +98,10 @@ async function start() {
     scene.background = new Color(sunData.skyHorizon).multiplyScalar(.3);
     status.textContent = 'Calcul de la lumière du jour…';
     await new Promise(r => setTimeout(r, 30));
-    still = await improve({ renderer, scene, camera, sun: parts.sunLight, sunData, parts: { ...parts, exterior }, state });
+    const improved = await improve({ renderer, scene, camera, sun: parts.sunLight, sunData, parts: { ...parts, exterior }, state });
+    still = improved.still;
+    furnish = improved.furnish;
+    furnish(viewId === 'meubles');
   }
 
   const resize = () => {

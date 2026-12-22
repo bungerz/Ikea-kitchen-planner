@@ -11,6 +11,7 @@ import { RoomLight } from './roomLight';
 import { StillRenderer } from './stillRenderer';
 import { projectUV, resurface, scanned } from './surfaces';
 import { buildSofa } from './sofa';
+import { furnishedCorner } from './models';
 
 // Séjour and kitchen, wall face to wall face.
 const ROOM: Bounds = { min: [.26, 0, 3.12], max: [5.49, 2.5, 8.56] };
@@ -114,6 +115,9 @@ export async function improve({ renderer, scene, camera, sun, sunData, parts, st
   });
   scene.add(curtains);
 
+  const furnished = await furnishedCorner(movableGroup);
+  scene.add(furnished.pieces);
+
   // The storey above. Without it the sun slips in along the top of the walls.
   const slab = new Mesh(new BoxGeometry(11.6, .2, 11.4), new MeshStandardMaterial({ color: '#ddd' }));
   slab.position.set(5.7, 2.612, 5.6);
@@ -174,7 +178,7 @@ export async function improve({ renderer, scene, camera, sun, sunData, parts, st
   // From the living room the slats hide the kitchen, so it gets its own capture point.
   const inKitchen = new Vector3(3.7, 1.35, 4.3);
   roomLight.apply(kitchenBuilder.root, { value: inKitchen });
-  for (const root of [apartmentShell.root, apartmentShell.ceilingGroup, movableGroup, fixturesGroup, curtains]) {
+  for (const root of [apartmentShell.root, apartmentShell.ceilingGroup, movableGroup, fixturesGroup, curtains, furnished.pieces]) {
     roomLight.apply(root);
   }
 
@@ -201,7 +205,7 @@ export async function improve({ renderer, scene, camera, sun, sunData, parts, st
 
   const still = new StillRenderer(renderer, scene, camera, sun);
   still.syncSun();
-  return still;
+  return { still, furnish: furnished.show };
 }
 
 function projectWorld(mesh: Mesh, material: MeshStandardMaterial) {

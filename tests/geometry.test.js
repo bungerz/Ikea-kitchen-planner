@@ -186,3 +186,17 @@ test('Android manual sRGB mip pyramid averages in linear light and keeps linear 
   assert.equal(tex.mipmaps.length, 2);
   assert.deepEqual(Array.from(tex.mipmaps[1].data), [188, 188, 188, 128]);
 });
+
+test('the corner cabinet beside the oven opens above the worktop and swings away from the wall units', () => {
+  const kitchen = new KitchenBuilder(new THREE.Scene());
+  const corner = kitchen.frontSpecs.filter(s => s.x > 5 && s.rotY === 0);
+  assert.equal(corner.length, 1);
+  const [door] = corner;
+  for (const { id } of COUNTERTOPS) {
+    kitchen.applyCountertop(id);
+    const top = new THREE.Box3().setFromObject(kitchen.countertopGroup).max.y;
+    assert.ok(door.y - door.h / 2 > top, id);
+  }
+  // Handle on the wall side means hinges on the oven side.
+  assert.ok(door.handle.ox > 0);
+});
