@@ -9,7 +9,7 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       // look.html is the rendering test page. index.html stays the current app.
-      input: ['index.html', 'look.html'],
+      input: ['index.html', 'look.html', 'next.html', 'atelier.html'],
       output: {
         manualChunks(id) {
           if (id.includes('three-gpu-pathtracer') || id.includes('three-mesh-bvh')) {
