@@ -11,7 +11,7 @@ import { RoomLight } from './roomLight';
 import { StillRenderer } from './stillRenderer';
 import { projectUV, resurface, scanned } from './surfaces';
 import { buildSofa } from './sofa';
-import { diningPendant, furnishedCorner } from './models';
+import { celestinSofa, diningPendant, furnishedCorner } from './models';
 
 // Séjour and kitchen, wall face to wall face.
 const ROOM: Bounds = { min: [.26, 0, 3.12], max: [5.49, 2.5, 8.56] };
@@ -117,7 +117,8 @@ export async function improve({ renderer, scene, camera, sun, sunData, parts, st
 
   const furnished = await furnishedCorner(movableGroup);
   const pendant = diningPendant(fixturesGroup);
-  scene.add(furnished.pieces, pendant.group);
+  const newSofa = await celestinSofa(movableGroup);
+  scene.add(furnished.pieces, pendant.group, newSofa.group);
 
   // The storey above. Without it the sun slips in along the top of the walls.
   const slab = new Mesh(new BoxGeometry(11.6, .2, 11.4), new MeshStandardMaterial({ color: '#ddd' }));
@@ -179,7 +180,7 @@ export async function improve({ renderer, scene, camera, sun, sunData, parts, st
   // From the living room the slats hide the kitchen, so it gets its own capture point.
   const inKitchen = new Vector3(3.7, 1.35, 4.3);
   roomLight.apply(kitchenBuilder.root, { value: inKitchen });
-  for (const root of [apartmentShell.root, apartmentShell.ceilingGroup, movableGroup, fixturesGroup, curtains, furnished.pieces, pendant.group]) {
+  for (const root of [apartmentShell.root, apartmentShell.ceilingGroup, movableGroup, fixturesGroup, curtains, furnished.pieces, pendant.group, newSofa.group]) {
     roomLight.apply(root);
   }
 
@@ -206,7 +207,7 @@ export async function improve({ renderer, scene, camera, sun, sunData, parts, st
 
   const still = new StillRenderer(renderer, scene, camera, sun);
   still.syncSun();
-  return { still, showFurniture: furnished.show, showPendant: pendant.show };
+  return { still, showFurniture: furnished.show, showPendant: pendant.show, showSofa: newSofa.show };
 }
 
 function projectWorld(mesh: Mesh, material: MeshStandardMaterial) {

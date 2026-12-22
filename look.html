@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CASSIOPÉE · Essai de rendu</title>
-<meta name="claude:search" content="Interactive 3D look test of an apartment kitchen and living room. Buttons switch between the kitchen, the living room and a furnished corner with detailed 3D furniture, a wire and rattan pendant lamp over the dining table, and compare with the earlier rendering. Drag to look around. Bright daylight, beige cabinet fronts, wood and white walls. Interior design viewer, kitchen planner.">
+<meta name="claude:search" content="Interactive 3D look test of an apartment kitchen and living room. Buttons switch between the kitchen, the living room and a furnished corner with detailed 3D furniture, a wire and rattan pendant lamp over the dining table, a beige linen sofa, and compare with the earlier rendering. Drag to look around. Bright daylight, beige cabinet fronts, wood and white walls. Interior design viewer, kitchen planner.">
 <style>
   html, body { margin: 0; height: 100%; background: #dcd8d0; font: 14px/1.4 system-ui, sans-serif; color: #1c322f; }
   #view { position: fixed; inset: 0; }
@@ -18,7 +18,7 @@
   nav hr { width: 1px; margin: 8px 4px; border: 0; background: #0002; }
   #status { position: fixed; left: 16px; top: 16px; margin: 0; padding: 6px 12px; border-radius: 9px; background: #fffd; }
   [hidden], #status:empty, .bare nav, .bare #status { display: none; }
-  @media (max-width: 480px) { nav { gap: 1px; } nav button { padding: 0 7px; } nav hr { margin: 8px 1px; } }
+  @media (max-width: 480px) { nav { flex-wrap: wrap; justify-content: center; width: 264px; } nav button { flex: 1 0 30%; padding: 0 7px; } nav hr { display: none; } }
 </style>
 </head>
 <body>
@@ -26,7 +26,7 @@
 <p id="status" role="status">Chargement…</p>
 <img id="old" alt="Ancien rendu, même point de vue" hidden>
 <nav aria-label="Vue">
-  <button data-view="cuisine">Cuisine</button><button data-view="sejour">Séjour</button><button data-view="meubles">Meubles</button><button data-view="lampe">Lampe</button><hr>
+  <button data-view="cuisine">Cuisine</button><button data-view="sejour">Séjour</button><button data-view="meubles">Meubles</button><button data-view="lampe">Lampe</button><button data-view="canape">Canapé</button><hr>
   <button id="compare" aria-pressed="false">Avant</button>
 </nav>
 <script type="module" src="./src/next/look/page.ts"></script>

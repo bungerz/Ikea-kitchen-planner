@@ -12,13 +12,14 @@ import type { StillRenderer } from './stillRenderer';
 
 /* Look test: the same room, camera and time of day in the v3 pipeline and in the
  * proposed one. The page runs the new one and shows stills of the old one. For captures:
- * ?mode=before|after, ?view=cuisine|sejour|meubles|lampe, ?bare=1. */
+ * ?mode=before|after, ?view=cuisine|sejour|meubles|lampe|canape, ?bare=1. */
 
 const query = new URLSearchParams(location.search);
 const mode = query.get('mode') === 'before' ? 'before' : 'after';
 const VIEWS: Record<string, [number[], number[], number]> = {
   sejour: [[2.3, 1.55, 8.35], [3.35, 1.0, 4.3], 60],
   meubles: [[2.75, 1.5, 8.2], [4.75, .62, 6.55], 60],
+  canape: [[4.85, 1.4, 8.3], [2.95, .55, 6.75], 52],
   lampe: [[3.15, 1.35, 7.75], [1.6, 1.32, 6.25], 50],
   cuisine: [[1.75, 1.5, 5.35], [4.6, 1.1, 3.9], 58]
 };
@@ -102,8 +103,9 @@ async function start() {
     const improved = await improve({ renderer, scene, camera, sun: parts.sunLight, sunData, parts: { ...parts, exterior }, state });
     still = improved.still;
     arrange = view => {
-      improved.showFurniture(view === 'meubles');
-      improved.showPendant(view === 'lampe' || view === 'meubles');
+      improved.showFurniture(view === 'meubles' || view === 'canape');
+      improved.showSofa(view === 'canape');
+      improved.showPendant(view === 'lampe' || view === 'meubles' || view === 'canape');
     };
     arrange(viewId);
   }

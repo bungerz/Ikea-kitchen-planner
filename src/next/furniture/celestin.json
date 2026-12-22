@@ -1,0 +1,197 @@
+{
+ "name": "Canapé 3 places Célestin, lin lavé beige",
+ "mount": "floor",
+ "size": [2, 0.85, 0.95],
+ "finishes": {
+  "linen": {
+   "color": "#a99d8c",
+   "roughness": 1,
+   "surface": "linen",
+   "weave": 0.42
+  },
+  "feet": {
+   "color": "#1c1a18",
+   "roughness": 0.6
+  }
+ },
+ "parts": [
+  {
+   "shape": "pad",
+   "at": [-0.922, 0.3, -0.015],
+   "size": [0.15, 0.57, 0.92],
+   "finish": "linen",
+   "radius": 0.018,
+   "puff": 0.004,
+   "folds": 0.002,
+   "seed": 4,
+   "trims": [
+    {
+     "y": 0.94,
+     "radius": 0.0016
+    }
+   ]
+  },
+  {
+   "shape": "pad",
+   "at": [0.922, 0.3, -0.015],
+   "size": [0.15, 0.57, 0.92],
+   "finish": "linen",
+   "radius": 0.018,
+   "puff": 0.004,
+   "folds": 0.002,
+   "seed": 6,
+   "trims": [
+    {
+     "y": 0.94,
+     "radius": 0.0016
+    }
+   ]
+  },
+  {
+   "shape": "pad",
+   "at": [0, 0.115, -0.01],
+   "size": [1.71, 0.2, 0.9],
+   "finish": "linen",
+   "radius": 0.012,
+   "puff": 0.002,
+   "folds": 0.003,
+   "seed": 2
+  },
+  {
+   "shape": "pad",
+   "at": [0, 0.33, -0.405],
+   "size": [1.72, 0.63, 0.14],
+   "finish": "linen",
+   "radius": 0.03,
+   "puff": 0.004
+  },
+  {
+   "shape": "pad",
+   "at": [0, 0.285, 0.018],
+   "size": [1.765, 0.17, 0.885],
+   "finish": "linen",
+   "radius": 0.05,
+   "puff": 0.01,
+   "folds": 0.007,
+   "seed": 8,
+   "trims": [
+    {
+     "y": -0.82,
+     "radius": 0.0018,
+     "wave": 0.001
+    }
+   ]
+  },
+  {
+   "shape": "pad",
+   "at": [0, 0.397, 0.0145],
+   "size": [1.775, 0.062, 0.884],
+   "finish": "linen",
+   "radius": 0.03,
+   "puff": 0.014,
+   "folds": 0.007,
+   "seed": 11,
+   "quilt": {
+    "nx": 6,
+    "nz": 3,
+    "depth": 0.024
+   },
+   "trims": [
+    {
+     "y": -0.35,
+     "radius": 0.006,
+     "wave": 0.006
+    }
+   ]
+  },
+  {
+   "shape": "pillow",
+   "at": [-0.53, 0.623, -0.2],
+   "size": [0.64, 0.47, 0.2],
+   "turn": [-13, 2, 1],
+   "finish": "linen",
+   "pinch": 0.02,
+   "slump": 0.2,
+   "folds": 0.0085,
+   "seam": 0.003,
+   "seed": 3,
+   "round": 0.055
+  },
+  {
+   "shape": "pillow",
+   "at": [0.53, 0.623, -0.2],
+   "size": [0.64, 0.47, 0.2],
+   "turn": [-13, -2, -1],
+   "finish": "linen",
+   "pinch": 0.02,
+   "slump": 0.2,
+   "folds": 0.0085,
+   "seam": 0.003,
+   "seed": 14,
+   "round": 0.055
+  },
+  {
+   "shape": "pillow",
+   "at": [0, 0.613, -0.06],
+   "size": [0.655, 0.46, 0.21],
+   "turn": [-13, 0, 0],
+   "finish": "linen",
+   "pinch": 0.02,
+   "slump": 0.22,
+   "folds": 0.0085,
+   "seam": 0.003,
+   "seed": 27,
+   "round": 0.055
+  },
+  {
+   "shape": "pillow",
+   "at": [-0.695, 0.54, 0.13],
+   "size": [0.38, 0.36, 0.14],
+   "turn": [-20, 28, 9],
+   "finish": "linen",
+   "pinch": 0.022,
+   "slump": 0.15,
+   "folds": 0.007,
+   "seam": 0.0025,
+   "seed": 31,
+   "round": 0.02
+  },
+  {
+   "shape": "pillow",
+   "at": [0.695, 0.54, 0.13],
+   "size": [0.38, 0.36, 0.14],
+   "turn": [-20, -28, -9],
+   "finish": "linen",
+   "pinch": 0.022,
+   "slump": 0.15,
+   "folds": 0.007,
+   "seam": 0.0025,
+   "seed": 44,
+   "round": 0.02
+  },
+  {
+   "shape": "box",
+   "at": [-0.93, 0.01, 0.4],
+   "size": [0.06, 0.02, 0.06],
+   "finish": "feet"
+  },
+  {
+   "shape": "box",
+   "at": [-0.93, 0.01, -0.42],
+   "size": [0.06, 0.02, 0.06],
+   "finish": "feet"
+  },
+  {
+   "shape": "box",
+   "at": [0.93, 0.01, 0.4],
+   "size": [0.06, 0.02, 0.06],
+   "finish": "feet"
+  },
+  {
+   "shape": "box",
+   "at": [0.93, 0.01, -0.42],
+   "size": [0.06, 0.02, 0.06],
+   "finish": "feet"
+  }
+ ]
+}

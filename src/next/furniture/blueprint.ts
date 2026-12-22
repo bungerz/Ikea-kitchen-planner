@@ -1,8 +1,10 @@
 import {
-  Box3, BufferGeometry, CatmullRomCurve3, DataTexture, Group, LatheGeometry, LinearFilter, LinearMipmapLinearFilter,
-  Mesh, MeshStandardMaterial, QuadraticBezierCurve3, RepeatWrapping, SRGBColorSpace, TubeGeometry, Vector2, Vector3
+  Box3, type BufferGeometry, CatmullRomCurve3, DataTexture, Group, LatheGeometry, LinearFilter, LinearMipmapLinearFilter,
+  type Material, Mesh, MeshStandardMaterial, QuadraticBezierCurve3, RepeatWrapping, SRGBColorSpace, TubeGeometry, Vector2, Vector3
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { projectUV } from '../look/surfaces.ts';
+import { padGeometry, pillowGeometry, pillowSeam, trimGeometry, type Pad, type Pillow, type Trim } from './soft.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /* A blueprint describes a product as data. An AI writes one from photos and a product
@@ -17,10 +19,19 @@ export type Finish = {
   /** Below 1 the material is see-through. */ opacity?: number;
   /** Brightness when the lamp is on. */ glow?: number;
   /** Strip of cord or paper wound around a tube: width in metres. */ wrap?: number;
+  /** Scanned surface, tinted with the colour. */ surface?: Surface;
+  /** Size of one repeat of the surface in metres, for a coarser or finer weave. */ weave?: number;
 };
+const SURFACES = ['linen', 'walnut', 'oak'] as const;
+export type Surface = typeof SURFACES[number];
 type Common = { finish: string; /** Included when the size is checked against the product sheet. */ sized?: boolean };
 export type Part = Common & (
+  /** `turn` is tilt back/forward, heading and roll in degrees. */
   | { shape: 'box'; at: Vec3; size: Vec3; turn?: Vec3; bevel?: number }
+  /** Boxed cushion or upholstered panel. */
+  | Pad & { shape: 'pad'; at: Vec3; turn?: Vec3; trims?: Trim[] }
+  /** Loose pillow standing up, front towards +Z. */
+  | Pillow & { shape: 'pillow'; at: Vec3; turn?: Vec3; seam?: number }
   | { shape: 'lathe'; at?: Vec3; profile: [number, number][] }
   | { shape: 'tube'; path: Vec3[]; radius: number }
   | { shape: 'hoop'; rim: string; radius: number }
@@ -52,6 +63,8 @@ function assertBlueprint(b: any): asserts b is Blueprint {
     need(/^#[0-9a-f]{6}$/i.test(f?.color), id + '.color');
     for (const key of ['roughness', 'metalness', 'opacity']) if (f[key] !== undefined) num(f[key], 0, 1, id + '.' + key);
     if (f.glow !== undefined) num(f.glow, 0, 20, id + '.glow');
+    need(f.surface === undefined || SURFACES.includes(f.surface), id + '.surface');
+    if (f.weave !== undefined) num(f.weave, .05, 3, id + '.weave');
     if (f.wrap !== undefined) num(f.wrap, .002, .2, id + '.wrap');
   }
   for (const [id, r] of Object.entries<any>(b.rims ?? {})) {
@@ -71,6 +84,22 @@ function assertBlueprint(b: any): asserts b is Blueprint {
       vec(p.at, -LIMIT, LIMIT, at + '.at'); vec(p.size, .001, LIMIT, at + '.size');
       if (p.turn !== undefined) vec(p.turn, -360, 360, at + '.turn');
       if (p.bevel !== undefined) num(p.bevel, 0, Math.min(...p.size) / 2, at + '.bevel');
+    } else if (p.shape === 'pad' || p.shape === 'pillow') {
+      vec(p.at, -LIMIT, LIMIT, at + '.at'); vec(p.size, .01, LIMIT, at + '.size');
+      if (p.turn !== undefined) vec(p.turn, -360, 360, at + '.turn');
+      const least = Math.min(...p.size) / 2;
+      for (const [key, max] of [['radius', least], ['puff', .2], ['folds', .05], ['pinch', least], ['round', .2], ['slump', .9], ['seam', .02], ['seed', 999]] as const) {
+        if (p[key] !== undefined) num(p[key], 0, max, at + '.' + key);
+      }
+      if (p.quilt !== undefined) {
+        for (const key of ['nx', 'nz']) { num(p.quilt?.[key], 1, 40, at + '.quilt'); need(Number.isInteger(p.quilt[key]), at + '.quilt'); }
+        num(p.quilt.depth, 0, .1, at + '.quilt');
+      }
+      need(p.trims === undefined || (Array.isArray(p.trims) && p.trims.length <= 4), at + '.trims');
+      for (const t of p.trims ?? []) {
+        num(t?.y, -1, 1, at + '.trims'); num(t.radius, .0005, .03, at + '.trims');
+        if (t.wave !== undefined) num(t.wave, 0, .03, at + '.trims');
+      }
     } else if (p.shape === 'lathe') {
       if (p.at !== undefined) vec(p.at, -LIMIT, LIMIT, at + '.at');
       need(Array.isArray(p.profile) && p.profile.length >= 2 && p.profile.length <= 64, at + '.profile');
@@ -135,10 +164,21 @@ function material(f: Finish) {
   return m;
 }
 
+function merge(body: BufferGeometry, seam: BufferGeometry) {
+  // Texture coordinates are set later, from real size.
+  seam.deleteAttribute('uv');
+  return mergeGeometries([body, seam]);
+}
+
 function geometry(p: Part, b: Blueprint): BufferGeometry {
   if (p.shape === 'box') {
     return new RoundedBoxGeometry(...p.size, 3, p.bevel ?? Math.min(.003, Math.min(...p.size) / 4));
   }
+  if (p.shape === 'pad') {
+    const trims = (p.trims ?? []).map(t => trimGeometry(p.size, p.radius ?? .02, t, p.seed));
+    return mergeGeometries([padGeometry(p), ...trims]);
+  }
+  if (p.shape === 'pillow') return p.seam ? merge(pillowGeometry(p), pillowSeam(p, p.seam)) : pillowGeometry(p);
   if (p.shape === 'lathe') return new LatheGeometry(p.profile.map(q => new Vector2(...q)), 48);
   if (p.shape === 'spokes') {
     const rim = b.rims![p.rim];
@@ -163,22 +203,26 @@ function geometry(p: Part, b: Blueprint): BufferGeometry {
   return geo;
 }
 
-/** Build the model and measure it, so a wrong size is caught before it is placed. */
-export function buildBlueprint(input: unknown) {
+/** `surfaces` holds loaded materials by finish id. Without them finishes are plain colours.
+ * Build the model and measure it, so a wrong size is caught before it is placed. */
+export function buildBlueprint(input: unknown, surfaces: Partial<Record<string, Material>> = {}) {
   assertBlueprint(input);
   const group = new Group(), sized = new Box3();
   group.name = input.name;
-  const finishes = new Map(Object.entries(input.finishes).map(([id, f]) => [id, material(f)]));
+  const finishes = new Map(Object.entries(input.finishes).map(([id, f]) => [id, surfaces[id] ?? material(f)]));
   for (const p of input.parts) {
     const mesh = new Mesh(geometry(p, input), finishes.get(p.finish));
     if ('at' in p && p.at) mesh.position.fromArray(p.at);
-    if (p.shape === 'box' && p.turn) mesh.rotation.set(p.turn[0] * rad, p.turn[1] * rad, p.turn[2] * rad);
+    if ('turn' in p && p.turn) mesh.rotation.set(p.turn[0] * rad, p.turn[1] * rad, p.turn[2] * rad, 'YXZ');
+    const surface = input.finishes[p.finish].surface;
+    if (surface && surfaces[p.finish]) projectUV(mesh, input.finishes[p.finish].weave ?? surfaces[p.finish]!.userData.metres, { grain: surface !== 'linen' });
     mesh.receiveShadow = true;
-    mesh.castShadow = !(mesh.material as MeshStandardMaterial).transparent;
+    mesh.castShadow = !(mesh.material as Material).transparent;
     group.add(mesh);
     if (p.sized !== false) sized.expandByObject(mesh, true);
   }
   const measured = sized.getSize(new Vector3()).toArray() as Vec3;
+  if (!measured.every(Number.isFinite)) throw new BlueprintError('Invalid blueprint: it has no finite size');
   const error = Math.max(...measured.map((v, i) => Math.abs(v - input.size[i])));
   return { group, measured, error };
 }

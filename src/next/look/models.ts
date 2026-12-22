@@ -3,6 +3,8 @@ import type { Mesh, MeshStandardMaterial, Object3D } from 'three';
 import { TMA_LIGHT_POINTS } from '../../catalogs/furniture.js';
 import { buildBlueprint } from '../furniture/blueprint';
 import alara from '../furniture/alara.json';
+import celestin from '../furniture/celestin.json';
+import { scanned } from './surfaces';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 /** Load a finished 3D model, standing on the floor and centred on its footprint. */
@@ -64,6 +66,20 @@ export function diningPendant(fixtures: Group) {
   const point = TMA_LIGHT_POINTS.find((p: any) => p.kind === 'dining-pendant')!;
   const old = fixtures.children.find(g => g.position.x === point.x && g.position.z === point.z)!;
   group.position.set(point.x, 2.5, point.z);
+  const show = (on: boolean) => { group.visible = on; old.visible = !on; };
+  show(false);
+  return { group, show };
+}
+
+/** The Célestin sofa, described from its product photo, in place of the current sofa. */
+export async function celestinSofa(movableGroup: Group) {
+  const { color, roughness } = celestin.finishes.linen;
+  const linen = await scanned('linen', { tint: color, roughness, relief: 1.2 });
+  const { group } = buildBlueprint(celestin, { linen });
+  const old = movableGroup.children.find(g => g.userData.uid === 'sofa-sejour')!;
+  // Same back line as the sofa it replaces, facing the television.
+  group.position.set(3.1, 0, old.position.z);
+  group.rotation.copy(old.rotation);
   const show = (on: boolean) => { group.visible = on; old.visible = !on; };
   show(false);
   return { group, show };

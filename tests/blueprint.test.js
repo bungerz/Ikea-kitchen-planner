@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { Vector3 } from 'three';
 import { BlueprintError, buildBlueprint, rimPoint } from '../src/next/furniture/blueprint.ts';
 
 const alara = () => JSON.parse(readFileSync(new URL('../src/next/furniture/alara.json', import.meta.url)));
@@ -19,6 +20,34 @@ test('the Alara pendant matches its product sheet and hangs below the ceiling', 
   });
   assert.ok(Math.abs(top) < 1e-3, `top ${top}`);
   assert.ok(triangles < 60000, `${triangles} triangles`);
+});
+
+const celestin = () => JSON.parse(readFileSync(new URL('../src/next/furniture/celestin.json', import.meta.url)));
+
+test('the Célestin sofa matches its product sheet and stands on the floor', () => {
+  const { group, measured, error } = buildBlueprint(celestin());
+  assert.ok(error < .005, `measured ${measured}`);
+  let low = Infinity;
+  group.updateMatrixWorld(true);
+  group.traverse(o => {
+    if (!o.isMesh) return;
+    const { position, normal } = o.geometry.attributes, v = new Vector3();
+    for (let i = 0; i < position.count; i++) {
+      low = Math.min(low, v.fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld).y);
+      if (!(normal.getX(i) ** 2 + normal.getY(i) ** 2 + normal.getZ(i) ** 2 > .5)) assert.fail(`${i} has no normal`);
+    }
+  });
+  assert.ok(Math.abs(low) < 1e-3, `lowest point ${low}`);
+});
+
+test('soft shapes are repeatable and reject values that would break them', () => {
+  const read = () => [...buildBlueprint(celestin()).group.children[7].geometry.attributes.position.array.slice(0, 900)];
+  assert.deepEqual(read(), read());
+  for (const change of [p => { p.pinch = 1; }, p => { p.folds = Infinity; }, p => { p.size = [1, 0, 1]; }]) {
+    const b = celestin();
+    change(b.parts.find(p => p.shape === 'pillow'));
+    assert.throws(() => buildBlueprint(b), BlueprintError);
+  }
 });
 
 test('a wrong size is measured, not hidden', () => {
