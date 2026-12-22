@@ -1,0 +1,6 @@
+Source scans by Poly Haven (https://polyhaven.com), published under CC0 1.0:
+walnut_veneer, oak_veneer_01, rough_linen, concrete_floor_02.
+
+Resized and adjusted by scripts/build-textures.py. The floor sheet is assembled from
+concrete_floor_02 with 60 x 60 cm joints. These approximate the project finishes and
+are not manufacturer scans.
