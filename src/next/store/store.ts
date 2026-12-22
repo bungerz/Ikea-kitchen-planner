@@ -1,0 +1,87 @@
+import type { AppState, Label } from './types.ts';
+
+export type Command = {
+  label: Label;
+  /** Return the same object when nothing changes. */
+  apply(state: AppState): AppState;
+  /** Quick repeats with the same key, such as arrow key moves, count as one step. */
+  merge?: string;
+};
+
+/* Only these parts can be undone. The library of pieces and the view settings stay. */
+const slices = {
+  design: (s: AppState) => s.design,
+  purchases: (s: AppState) => s.project.purchases,
+  budgetEur: (s: AppState) => s.project.budgetEur
+};
+type Slice = keyof typeof slices;
+type Step = { label: Label; merge?: string; at: number; before: Partial<Record<Slice, unknown>>; after: Partial<Record<Slice, unknown>> };
+
+function restore(state: AppState, values: Step['before']): AppState {
+  const project = { ...state.project };
+  if ('purchases' in values) project.purchases = values.purchases as AppState['project']['purchases'];
+  if ('budgetEur' in values) project.budgetEur = values.budgetEur as number | null;
+  return { ...state, design: (values.design as AppState['design']) ?? state.design, project };
+}
+
+export type Snapshot = {
+  state: AppState; canUndo: boolean; canRedo: boolean;
+  /** Changes that can be undone, oldest first. */ past: Label[];
+  saved: boolean;
+};
+
+export function createStore(initial: AppState, { save = (_: AppState): boolean => true, now = Date.now, limit = 100 } = {}) {
+  let state = initial, saved = true;
+  let past: Step[] = [], future: Step[] = [];
+  const listeners = new Set<() => void>();
+  let snapshot: Snapshot;
+  const publish = () => {
+    snapshot = { state, saved, canUndo: past.length > 0, canRedo: future.length > 0, past: past.map(p => p.label) };
+    for (const f of listeners) f();
+  };
+  const commit = (next: AppState) => { state = next; saved = save(state); publish(); };
+  publish();
+
+  return {
+    getState: () => state,
+    getSnapshot: () => snapshot,
+    subscribe(f: () => void) { listeners.add(f); return () => { listeners.delete(f); }; },
+    /** True when something changed. */
+    dispatch(command: Command): boolean {
+      const next = command.apply(state);
+      if (next === state) return false;
+      const step: Step = { label: command.label, merge: command.merge, at: now(), before: {}, after: {} };
+      for (const [name, read] of Object.entries(slices)) {
+        if (read(state) === read(next)) continue;
+        step.before[name as Slice] = read(state);
+        step.after[name as Slice] = read(next);
+      }
+      if (Object.keys(step.after).length) {
+        const last = past.at(-1);
+        if (step.merge && last?.merge === step.merge && step.at - last.at < 1500 && !future.length) {
+          past[past.length - 1] = { ...step, before: { ...step.before, ...last.before }, after: { ...last.after, ...step.after } };
+        } else past = [...past, step].slice(-limit);
+        future = [];
+      }
+      commit(next);
+      return true;
+    },
+    undo(): Label | null {
+      const step = past.at(-1);
+      if (!step) return null;
+      past = past.slice(0, -1);
+      future = [...future, step];
+      commit(restore(state, step.before));
+      return step.label;
+    },
+    redo(): Label | null {
+      const step = future.at(-1);
+      if (!step) return null;
+      future = future.slice(0, -1);
+      past = [...past, { ...step, merge: undefined }];
+      commit(restore(state, step.after));
+      return step.label;
+    }
+  };
+}
+export type Store = ReturnType<typeof createStore>;

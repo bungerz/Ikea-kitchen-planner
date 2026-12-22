@@ -1,6 +1,7 @@
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, Ray, Vector3 } from 'three';
-import type { InstancedMesh, Material, Mesh, Object3D } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, Ray, Vector3 } from 'three';
+import type { Object3D } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
+import { collectTriangles, type Triangles } from './occluders.ts';
 
 /* Daylight inside one room, computed on the CPU so it needs no GPU and can be
  * tested in Node. A grid of probes traces rays against the room once, then
@@ -28,68 +29,15 @@ export interface DaylightGrid {
 
 export interface Occluders { bvh: MeshBVH; geometry: BufferGeometry; albedo: Float32Array }
 
-const white = [1, 1, 1];
-
-function materialAlbedo(material: Material): number[] {
-  const m = material as Material & { color?: Color };
-  const c = m.color ?? { r: .5, g: .5, b: .5 };
-  // Textured materials record their average colour because pixels are not read here.
-  const t: number[] = m.userData.averageColor ?? white;
-  return [c.r * t[0], c.g * t[1], c.b * t[2]].map(v => Math.min(.92, v));
-}
-
-export function collectOccluders(roots: Object3D[], clip: Bounds): Occluders {
-  const positions: number[] = [], albedo: number[] = [];
-  const v = [new Vector3(), new Vector3(), new Vector3()];
-  const world = new Matrix4(), instance = new Matrix4();
-
-  function add(mesh: Mesh, matrix: Matrix4) {
-    const { index, attributes, groups } = mesh.geometry;
-    const pos = attributes.position;
-    const count = index ? index.count : pos.count;
-    const mats = Array.isArray(mesh.material) ? mesh.material : null;
-    let color = materialAlbedo(mats ? mats[0] : mesh.material as Material);
-    for (let i = 0; i < count; i += 3) {
-      if (mats) {
-        const g = groups.find(x => i >= x.start && i < x.start + x.count);
-        color = materialAlbedo(mats[g?.materialIndex ?? 0]);
-      }
-      for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, index ? index.getX(i + k) : i + k).applyMatrix4(matrix);
-      let outside = false;
-      for (let a = 0; a < 3 && !outside; a++) {
-        const p = v.map(q => q.getComponent(a));
-        outside = Math.max(...p) < clip.min[a] || Math.min(...p) > clip.max[a];
-      }
-      if (outside) continue;
-      for (const q of v) positions.push(q.x, q.y, q.z);
-      albedo.push(...color);
-    }
-  }
-
-  for (const root of roots) {
-    root.updateWorldMatrix(true, true);
-    root.traverseVisible(object => {
-      const mesh = object as Mesh;
-      if (!mesh.isMesh || mesh.userData.ignoreDaylight) return;
-      const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as Material;
-      // Glass and sheer curtains let daylight through.
-      if (material.transparent || !(material as { isMeshStandardMaterial?: boolean }).isMeshStandardMaterial) return;
-      if ((mesh as InstancedMesh).isInstancedMesh) {
-        const batch = mesh as InstancedMesh;
-        for (let i = 0; i < batch.count; i++) {
-          batch.getMatrixAt(i, instance);
-          add(mesh, world.multiplyMatrices(mesh.matrixWorld, instance));
-        }
-      } else add(mesh, mesh.matrixWorld);
-    });
-  }
-
+export function buildOccluders({ positions, albedo }: Triangles): Occluders {
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute('position', new BufferAttribute(positions, 3));
   // Indirect mode keeps triangle order, so face indices still match the albedo list.
   const bvh = new MeshBVH(geometry, { indirect: true });
-  return { bvh, geometry, albedo: new Float32Array(albedo) };
+  return { bvh, geometry, albedo };
 }
+
+export const collectOccluders = (roots: Object3D[], clip: Bounds) => buildOccluders(collectTriangles(roots, clip));
 
 export function skyRadiance(sky: Sky, d: Vector3, out: number[]) {
   if (d.y < 0) { out[0] = sky.ground.r; out[1] = sky.ground.g; out[2] = sky.ground.b; return; }

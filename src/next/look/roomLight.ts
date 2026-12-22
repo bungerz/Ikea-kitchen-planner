@@ -9,7 +9,8 @@ import type { DaylightGrid } from './daylight';
 
 const declarations = /* glsl */`
 uniform highp sampler3D dayR, dayG, dayB;
-uniform vec3 dayMin, daySize, dayProbe, dayOutside;
+uniform vec3 dayMin, daySize, dayProbe, dayOutside, dayElsewhere;
+uniform float dayElsewhereOn, dayStrength;
 varying vec3 vDayPos;
 float dayEval(vec4 s, vec3 n) {
   float len = length(s.yzw) * .5;
@@ -25,7 +26,11 @@ vec3 dayIrradiance(vec3 pos, vec3 n) {
   // West facade and loggia are outdoors. Other rooms borrow the nearest edge of the
   // grid until they get their own.
   float beyond = max(dayMin.x - pos.x, pos.x < dayMin.x + daySize.x ? pos.z - dayMin.z - daySize.z : 0.);
-  return mix(e, dayOutside * (.6 + .4 * n.y), smoothstep(.1, .3, beyond));
+  e = mix(e, dayOutside * (.6 + .4 * n.y), smoothstep(.1, .3, beyond));
+  // Rooms east and north of the grid can ask for an even fill instead of the edge.
+  float other = max(pos.x - dayMin.x - daySize.x, dayMin.z - pos.z);
+  e = mix(e, dayElsewhere * (.7 + .3 * n.y), dayElsewhereOn * smoothstep(.02, .12, other));
+  return e * dayStrength;
 }
 `;
 
@@ -62,7 +67,8 @@ export class RoomLight {
     dayR: { value: null as Data3DTexture | null }, dayG: { value: null as Data3DTexture | null },
     dayB: { value: null as Data3DTexture | null },
     dayMin: { value: new Vector3() }, daySize: { value: new Vector3(1, 1, 1) },
-    dayProbe: { value: new Vector3() }, dayOutside: { value: new Color() }
+    dayProbe: { value: new Vector3() }, dayOutside: { value: new Color() },
+    dayElsewhere: { value: new Color() }, dayElsewhereOn: { value: 0 }, dayStrength: { value: 1 }
   };
   private patched = new Set<Material>();
 
