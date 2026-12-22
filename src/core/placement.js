@@ -20,8 +20,7 @@ const fixtures = {
   ch3: [box(1.33,2.23,2.88,3.02)],
   // The duct centred on (8.22, 8.98) projects into both bedrooms.
   ch1: [box(8.31,8.47,7.85,8.65), box(8.31,8.34,8.86,9.10)],
-  ch2: [box(8.09,8.24,7.85,8.65), box(8.10,8.24,8.86,9.10)],
-  sejour: [box(5.33,5.49,5.76,6.48)]
+  ch2: [box(8.09,8.24,7.85,8.65), box(8.10,8.24,8.86,9.10)]
 };
 // Doorway landings inside each room. This checks routes between landings
 // with the leaves shut, never widths through door frames (the WC is 73 cm).

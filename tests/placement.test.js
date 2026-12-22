@@ -89,6 +89,10 @@ test('fixed kitchen, entrance cutout, radiators, duct and bathroom fittings bloc
   ]) assert.deepEqual(inspect({ room, x, z }), blocked('collision'), room);
 });
 
+test('nothing invisible blocks the open passage between the living room and the hallway', () => {
+  assert.notEqual(inspect({ room: 'sejour', x: 5.2, z: 6.12, w: .3, d: .3 }).reason, 'collision');
+});
+
 test('existing furniture is checked again after a preview, with an exception only for the item being edited', () => {
   const same = { ...piece };
   assert.equal(inspect({}, [same]).ok, true);

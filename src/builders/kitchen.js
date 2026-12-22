@@ -81,6 +81,8 @@ export class KitchenBuilder {
 
   _buildStaticStructure() {
     const revealDark = new THREE.MeshStandardMaterial({ color: '#38332E', roughness: 0.94 });
+    // METOD cabinet frames and exposed sides are white, whatever the fronts.
+    const carcassMat = this.carcassMat = new THREE.MeshStandardMaterial({ color: '#F4F3EF', roughness: 0.62 });
     const whiteMat = new THREE.MeshStandardMaterial({ color: '#F6F6F3', roughness: 0.90 });
     const glassBlack = new THREE.MeshStandardMaterial({ color: '#141517', roughness: 0.14, metalness: 0.35 });
     const steelMat = new THREE.MeshStandardMaterial({ color: '#C5C9CE', roughness: 0.28, metalness: 0.82 });
@@ -106,7 +108,7 @@ export class KitchenBuilder {
     const northBase = new THREE.Group();
     northBase.name = 'sink-carcass';
     const panel = (w, h, d, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), revealDark);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), carcassMat);
       m.position.set(x, y, z);
       m.castShadow = m.receiveShadow = true;
       northBase.add(m);
@@ -132,7 +134,7 @@ export class KitchenBuilder {
     });
 
     // Upper Wall Cabinets (3 x 60 cm = 180 cm, 92 cm tall)
-    const northUpper = new THREE.Mesh(new THREE.BoxGeometry(1.80, WALL_H, 0.36), revealDark);
+    const northUpper = new THREE.Mesh(new THREE.BoxGeometry(1.80, WALL_H, 0.36), carcassMat);
     northUpper.position.set(3.47, wallY, NORTH_Z + 0.18);
     northUpper.castShadow = true; northUpper.receiveShadow = true;
     this.root.add(northUpper);
@@ -144,7 +146,7 @@ export class KitchenBuilder {
     });
 
     // Tall Built-In Oven Column (60 cm wide x 240 cm high at X = 4.37..4.97)
-    const ovenCol = new THREE.Mesh(new THREE.BoxGeometry(0.60, 2.32, 0.58), revealDark);
+    const ovenCol = new THREE.Mesh(new THREE.BoxGeometry(0.60, 2.32, 0.58), carcassMat);
     ovenCol.position.set(4.67, PLINTH_H + 1.16, NORTH_Z + 0.29);
     ovenCol.castShadow = true; ovenCol.receiveShadow = true;
     this.root.add(ovenCol);
@@ -163,13 +165,13 @@ export class KitchenBuilder {
     this._regFront({ w: 0.60, h: WALL_H, x: 4.67, y: wallY, z: NORTH_Z + 0.59, rotY: 0, kind: 'wallDoor', gripEdge: 'bottom', handle: { dir: 'v', len: 0.14, ox: -0.24, oy: -0.32 } });
 
     // Recessed Corner Tall Pantry (TMA #7: former placard integrated at X = 4.97..5.48!)
-    const cornerTall = new THREE.Mesh(new THREE.BoxGeometry(0.50, 2.32, 0.64), revealDark);
+    const cornerTall = new THREE.Mesh(new THREE.BoxGeometry(0.50, 2.32, 0.64), carcassMat);
     cornerTall.position.set(5.22, PLINTH_H + 1.16, NORTH_Z + 0.32);
     this.root.add(cornerTall);
     this._regFront({ w: 0.50, h: 2.32, x: 5.22, y: PLINTH_H + 1.16, z: NORTH_Z + 0.65, rotY: 0, kind: 'door', gripEdge: 'none', handle: { dir: 'v', len: 0.16, ox: -0.19, oy: 0.0 } });
 
     /* ---- 2. EAST WALL RUN (X = 5.48, facing West -X, Z = 3.80..5.37) ---- */
-    const eastBase = new THREE.Mesh(new THREE.BoxGeometry(0.58, BASE_H - 0.045, 1.57), revealDark);
+    const eastBase = new THREE.Mesh(new THREE.BoxGeometry(0.58, BASE_H - 0.045, 1.57), carcassMat);
     eastBase.position.set(EAST_X - 0.29, baseY - 0.0225, 3.80 + 1.57 / 2);
     eastBase.castShadow = true; eastBase.receiveShadow = true;
     const eastPlinth = new THREE.Mesh(new THREE.BoxGeometry(0.02, PLINTH_H, 0.96), this.plinthMat);
@@ -183,7 +185,7 @@ export class KitchenBuilder {
     this._regFront({ w: 0.60, h: 0.40, x: EAST_X - 0.59, y: PLINTH_H + 0.20, z: 4.30, rotY: -Math.PI / 2, kind: 'drawer', gripEdge: 'top', handle: { dir: 'h', oy: 0.13 } });
 
     // East Upper Wall Cabinets (2 x 60 cm = 120 cm: Z = 4.00..5.20) + Integrated Hood
-    const eastUpper = new THREE.Mesh(new THREE.BoxGeometry(0.36, WALL_H, 1.36), revealDark);
+    const eastUpper = new THREE.Mesh(new THREE.BoxGeometry(0.36, WALL_H, 1.36), carcassMat);
     eastUpper.position.set(EAST_X - 0.18, wallY, 4.68);
     eastUpper.castShadow = true; eastUpper.receiveShadow = true;
     this.root.add(eastUpper);
@@ -205,7 +207,7 @@ export class KitchenBuilder {
     this.root.add(halfWall);
 
     // Peninsula Base Carcass (facing North -Z into the kitchen, X = 2.99..4.88, Z = 4.78..5.37)
-    const penBase = new THREE.Mesh(new THREE.BoxGeometry(1.90, BASE_H, 0.58), revealDark);
+    const penBase = new THREE.Mesh(new THREE.BoxGeometry(1.90, BASE_H, 0.58), carcassMat);
     penBase.position.set(3.94, baseY, 5.08);
     penBase.castShadow = true; penBase.receiveShadow = true;
     const penPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.88, PLINTH_H, 0.02), this.plinthMat);
@@ -317,7 +319,7 @@ export class KitchenBuilder {
       g.rotation.y = s.rotY;
 
       const slabGeo = cabinetFront(s, p, thick);
-      const slab = new THREE.Mesh(slabGeo, this.doorMat);
+      const slab = new THREE.Mesh(slabGeo, s.kind === 'cover' ? this.carcassMat : this.doorMat);
       slab.castShadow = true;
       slab.receiveShadow = true;
       slab.userData.clickableKitchen = true;

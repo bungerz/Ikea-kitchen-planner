@@ -552,7 +552,7 @@ export function buildApartmentShell(scene) {
   buildEntreeCloset(root);
 
   // Radiators at exact TMA positions
-  addRadiator(root, { x: 5.45, z: 6.12, rotY: -Math.PI / 2, w: 0.72, h: 0.75 }); // TMA #11 Séjour
+  // TMA #11 (x 5.44, z 6.12) falls in the open passage to the hallway, so it is not drawn.
   addRadiator(root, { x: 8.19, z: 8.25, rotY: -Math.PI / 2, w: 0.80, h: 0.65 }); // TMA #15 Ch2 east
   addRadiator(root, { x: 8.36, z: 8.25, rotY:  Math.PI / 2, w: 0.80, h: 0.65 }); // TMA #17 Ch1 west
   addRadiator(root, { x: 1.78, z: 2.97, rotY:  Math.PI,     w: 0.90, h: 0.62 }); // Ch3 south
