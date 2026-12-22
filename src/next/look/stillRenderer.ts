@@ -32,9 +32,9 @@ export class StillRenderer {
       ${ShaderChunk.tonemapping_pars_fragment.replace('uniform float toneMappingExposure;', '')}
       void main() {
         vec3 c = sRGBTransferOETF(vec4(AgXToneMapping(texture2D(image, vUv).rgb), 1.)).rgb;
-        c = mix(c, c * c * (3. - 2. * c), .5);
+        c = mix(c, c * c * (3. - 2. * c), .3);
         float l = dot(c, vec3(.2126, .7152, .0722));
-        gl_FragColor = vec4(clamp(mix(vec3(l), c, 1.16), 0., 1.), 1.);
+        gl_FragColor = vec4(clamp(mix(vec3(l), c, 1.04), 0., 1.), 1.);
       }`,
     depthTest: false, depthWrite: false, toneMapped: false
   }));

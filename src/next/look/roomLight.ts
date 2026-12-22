@@ -1,6 +1,6 @@
 import {
   Color, Data3DTexture, HalfFloatType, DataUtils, LinearFilter, Material, Mesh, Object3D, RGBAFormat,
-  Texture, Vector3
+  Vector3
 } from 'three';
 import type { DaylightGrid } from './daylight';
 
@@ -55,6 +55,8 @@ const lighting = /* glsl */`
 #endif
 `;
 
+type Zone = { value: Vector3 };
+
 export class RoomLight {
   readonly uniforms = {
     dayR: { value: null as Data3DTexture | null }, dayG: { value: null as Data3DTexture | null },
@@ -82,21 +84,23 @@ export class RoomLight {
     u.dayOutside.value.copy(outside);
   }
 
-  apply(root: Object3D) {
+  /** `zone` is the capture point for surfaces that use their own reflection capture. */
+  apply(root: Object3D, zone?: Zone) {
     root.traverse(o => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
-      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) this.patch(m);
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) this.patch(m, zone);
     });
   }
 
-  private patch(material: Material & { isMeshStandardMaterial?: boolean; envMapIntensity?: number }) {
+  private patch(material: Material & { isMeshStandardMaterial?: boolean; envMapIntensity?: number }, zone?: Zone) {
     if (!material.isMeshStandardMaterial || this.patched.has(material)) return;
     this.patched.add(material);
     // The old scene dimmed reflections by hand per material. They are measured now.
     material.envMapIntensity = 1;
+    const dayProbe = zone ?? this.uniforms.dayProbe;
     material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, this.uniforms);
+      Object.assign(shader.uniforms, this.uniforms, { dayProbe });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vDayPos;')
         .replace('#include <project_vertex>', `#include <project_vertex>
@@ -113,5 +117,3 @@ export class RoomLight {
     material.needsUpdate = true;
   }
 }
-
-export type EnvironmentTexture = Texture;

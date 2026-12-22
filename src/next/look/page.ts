@@ -11,7 +11,8 @@ import { improve } from './after';
 import type { StillRenderer } from './stillRenderer';
 
 /* Look test: the same room, camera and time of day in the v3 pipeline and in the
- * proposed one. ?mode=before|after, ?view=sejour|cuisine, ?bare=1 for captures. */
+ * proposed one. The page runs the new one and shows stills of the old one. For captures:
+ * ?mode=before|after, ?view=cuisine|sejour, ?bare=1. */
 
 const query = new URLSearchParams(location.search);
 const mode = query.get('mode') === 'before' ? 'before' : 'after';
@@ -19,10 +20,26 @@ const VIEWS: Record<string, [number[], number[], number]> = {
   sejour: [[2.3, 1.55, 8.35], [3.35, 1.0, 4.3], 60],
   cuisine: [[1.75, 1.5, 5.35], [4.6, 1.1, 3.9], 58]
 };
-const view = VIEWS[query.get('view') ?? ''] ?? VIEWS.sejour;
+let viewId = query.get('view') === 'sejour' ? 'sejour' : 'cuisine';
 document.body.classList.toggle('bare', query.has('bare'));
-document.querySelector(`nav a[href*="${mode}"]`)?.setAttribute('aria-current', 'page');
 const status = document.getElementById('status')!;
+
+function bindControls(show: () => void) {
+  const old = document.getElementById('old') as HTMLImageElement;
+  const compare = document.getElementById('compare')!;
+  const views = [...document.querySelectorAll<HTMLButtonElement>('[data-view]')];
+  const sync = (before: boolean) => {
+    // The still only matches the starting camera, so go back there first.
+    show();
+    old.src = `./look/avant-${viewId}.jpg`;
+    old.hidden = !before;
+    compare.setAttribute('aria-pressed', String(before));
+    for (const b of views) b.setAttribute('aria-pressed', String(b.dataset.view === viewId));
+  };
+  for (const b of views) b.addEventListener('click', () => { viewId = b.dataset.view!; sync(false); });
+  compare.addEventListener('click', () => sync(old.hidden));
+  sync(false);
+}
 
 async function start() {
   const host = document.getElementById('view')!;
@@ -47,10 +64,17 @@ async function start() {
   parts.apartmentShell.studioGroundPlane.visible = false;
   parts.overlays?.group && (parts.overlays.group.visible = false);
 
-  camera.fov = view[2];
-  camera.position.set(...view[0] as [number, number, number]);
-  controls.target.set(...view[1] as [number, number, number]);
-  controls.update();
+  controls.maxDistance = 7;
+  const show = () => {
+    const [position, target, fov] = VIEWS[viewId];
+    camera.fov = fov;
+    camera.position.fromArray(position);
+    controls.target.fromArray(target);
+    camera.updateProjectionMatrix();
+    controls.update();
+  };
+  show();
+  bindControls(show);
 
   let still: StillRenderer | undefined, dirty = true;
   if (mode === 'before') {

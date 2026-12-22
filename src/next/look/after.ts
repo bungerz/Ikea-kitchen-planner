@@ -171,13 +171,16 @@ export async function improve({ renderer, scene, camera, sun, sunData, parts, st
       m.color?.multiplyScalar(.3);
     }
   });
-  for (const root of [apartmentShell.root, apartmentShell.ceilingGroup, kitchenBuilder.root, movableGroup, fixturesGroup, curtains]) {
+  // From the living room the slats hide the kitchen, so it gets its own capture point.
+  const inKitchen = new Vector3(3.7, 1.35, 4.3);
+  roomLight.apply(kitchenBuilder.root, { value: inKitchen });
+  for (const root of [apartmentShell.root, apartmentShell.ceilingGroup, movableGroup, fixturesGroup, curtains]) {
     roomLight.apply(root);
   }
 
   // Auto exposure from the average light in the room.
   const mean = grid.channels[1].reduce((s, v, i) => i % 4 ? s : s + v, 0) / (grid.channels[1].length / 4);
-  renderer.toneMappingExposure = Math.min(9, Math.max(1, 2.1 / mean));
+  renderer.toneMappingExposure = Math.min(16, Math.max(1, 3.2 / mean));
   console.info('mean irradiance', mean.toFixed(3), 'exposure', renderer.toneMappingExposure.toFixed(2));
 
   // Capture reflections twice so the second one contains lit, reflective surfaces.
@@ -189,6 +192,12 @@ export async function improve({ renderer, scene, camera, sun, sunData, parts, st
     scene.environment = next.texture;
     target?.dispose(); target = next;
   }
+  const kitchenView = pmrem.fromScene(scene, 0, .05, 60, { position: inKitchen, size: 256 } as never).texture;
+  kitchenBuilder.root.traverse((o: Mesh) => {
+    for (const m of [o.material ?? []].flat() as MeshStandardMaterial[]) {
+      if (m.isMeshStandardMaterial) { m.envMap = kitchenView; m.needsUpdate = true; }
+    }
+  });
 
   const still = new StillRenderer(renderer, scene, camera, sun);
   still.syncSun();
