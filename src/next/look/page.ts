@@ -12,16 +12,17 @@ import type { StillRenderer } from './stillRenderer';
 
 /* Look test: the same room, camera and time of day in the v3 pipeline and in the
  * proposed one. The page runs the new one and shows stills of the old one. For captures:
- * ?mode=before|after, ?view=cuisine|sejour|meubles, ?bare=1. */
+ * ?mode=before|after, ?view=cuisine|sejour|meubles|lampe, ?bare=1. */
 
 const query = new URLSearchParams(location.search);
 const mode = query.get('mode') === 'before' ? 'before' : 'after';
 const VIEWS: Record<string, [number[], number[], number]> = {
   sejour: [[2.3, 1.55, 8.35], [3.35, 1.0, 4.3], 60],
   meubles: [[2.75, 1.5, 8.2], [4.75, .62, 6.55], 60],
+  lampe: [[3.15, 1.35, 7.75], [1.6, 1.32, 6.25], 50],
   cuisine: [[1.75, 1.5, 5.35], [4.6, 1.1, 3.9], 58]
 };
-let furnish = (_on: boolean) => {};
+let arrange = (_view: string) => {};
 let viewId = Object.hasOwn(VIEWS, query.get('view') ?? '') ? query.get('view')! : 'cuisine';
 document.body.classList.toggle('bare', query.has('bare'));
 const status = document.getElementById('status')!;
@@ -33,7 +34,7 @@ function bindControls(show: () => void) {
   const sync = (before: boolean) => {
     // The still only matches the starting camera, so go back there first.
     show();
-    const hasStill = viewId !== 'meubles';
+    const hasStill = viewId === 'cuisine' || viewId === 'sejour';
     if (hasStill) old.src = `./look/avant-${viewId}.jpg`;
     old.hidden = !before;
     (compare as HTMLButtonElement).disabled = !hasStill;
@@ -77,7 +78,7 @@ async function start() {
     controls.target.fromArray(target);
     camera.updateProjectionMatrix();
     controls.update();
-    furnish(viewId === 'meubles');
+    arrange(viewId);
     still?.reset();
   };
   show();
@@ -100,8 +101,11 @@ async function start() {
     await new Promise(r => setTimeout(r, 30));
     const improved = await improve({ renderer, scene, camera, sun: parts.sunLight, sunData, parts: { ...parts, exterior }, state });
     still = improved.still;
-    furnish = improved.furnish;
-    furnish(viewId === 'meubles');
+    arrange = view => {
+      improved.showFurniture(view === 'meubles');
+      improved.showPendant(view === 'lampe' || view === 'meubles');
+    };
+    arrange(viewId);
   }
 
   const resize = () => {

@@ -1,5 +1,8 @@
 import { Box3, Group, Vector3 } from 'three';
 import type { Mesh, MeshStandardMaterial, Object3D } from 'three';
+import { TMA_LIGHT_POINTS } from '../../catalogs/furniture.js';
+import { buildBlueprint } from '../furniture/blueprint';
+import alara from '../furniture/alara.json';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 /** Load a finished 3D model, standing on the floor and centred on its footprint. */
@@ -53,4 +56,15 @@ export async function furnishedCorner(movableGroup: Group) {
   };
   show(false);
   return { pieces, show };
+}
+
+/** The Alara pendant, described from its product page, in place of the dining lampshade. */
+export function diningPendant(fixtures: Group) {
+  const { group } = buildBlueprint(alara);
+  const point = TMA_LIGHT_POINTS.find((p: any) => p.kind === 'dining-pendant')!;
+  const old = fixtures.children.find(g => g.position.x === point.x && g.position.z === point.z)!;
+  group.position.set(point.x, 2.5, point.z);
+  const show = (on: boolean) => { group.visible = on; old.visible = !on; };
+  show(false);
+  return { group, show };
 }
