@@ -4,6 +4,8 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   base: './',
   plugins: [tailwindcss()],
+  // Loaded late by the workshop: found up front so the dev server does not reload the page.
+  optimizeDeps: { include: ['three/examples/jsm/environments/RoomEnvironment.js'] },
   build: {
     outDir: 'dist',
     sourcemap: false,

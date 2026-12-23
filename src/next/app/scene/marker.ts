@@ -4,9 +4,9 @@ import { BufferGeometry, Group, Line, LineBasicMaterial, Mesh, MeshBasicMaterial
 export function createMarker() {
   const corners = [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5], [-.5, -.5]].map(([x, z]) => new Vector3(x, 0, z));
   const line = new Line(new BufferGeometry().setFromPoints(corners),
-    new LineBasicMaterial({ depthTest: false, transparent: true, toneMapped: false }));
+    new LineBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false }));
   const fill = new Mesh(new PlaneGeometry(1, 1),
-    new MeshBasicMaterial({ transparent: true, opacity: .28, depthWrite: false, toneMapped: false }));
+    new MeshBasicMaterial({ transparent: true, opacity: .45, depthWrite: false, toneMapped: false }));
   fill.rotation.x = -Math.PI / 2;
   line.renderOrder = fill.renderOrder = 10;
   const group = new Group().add(fill, line);
@@ -16,7 +16,7 @@ export function createMarker() {
     show(x: number, z: number, w: number, d: number, rotY: number, warning: boolean) {
       group.position.set(x, .03, z);
       group.rotation.y = rotY;
-      group.scale.set(w + .06, 1, d + .06);
+      group.scale.set(w + .16, 1, d + .16);
       for (const m of [line.material, fill.material]) (m as MeshBasicMaterial).color.set(warning ? '#e0831f' : '#2f8a6e');
       group.visible = true;
     }
