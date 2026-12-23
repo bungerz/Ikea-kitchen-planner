@@ -1,0 +1,16 @@
+{
+  "name": "Fauteuil arrondi en lin, pieds bois",
+  "mount": "floor",
+  "size": [0.74, 0.775, 0.73],
+  "finishes": {
+    "linen": { "color": "#b9a78e", "roughness": 1, "surface": "linen", "weave": 0.36 },
+    "wood": { "color": "#5b3b26", "roughness": 0.55, "surface": "walnut" }
+  },
+  "parts": [
+    { "shape": "arc", "at": [0, 0.515, 0], "radii": [0.304, 0.302], "angles": [128, 412], "thickness": 0.11, "height": 0.51, "ends": 0.34, "round": 0.05, "puff": 0.01, "finish": "linen" },
+    { "shape": "slab", "outline": "oval", "at": [0, 0.24, 0.015], "size": [0.72, 0.16, 0.69], "edge": 0.035, "finish": "linen" },
+    { "shape": "pad", "at": [0, 0.373, 0.065], "size": [0.51, 0.125, 0.55], "radius": 0.055, "corner": 0.2, "puff": 0.016, "folds": 0.003, "seed": 5, "trims": [{ "y": 0.45, "radius": 0.003 }], "finish": "linen" },
+    { "shape": "pillow", "at": [0, 0.57, -0.17], "size": [0.46, 0.33, 0.14], "turn": [-12, 0, 0], "pinch": 0.015, "slump": 0.18, "folds": 0.006, "seam": 0.0028, "seed": 9, "finish": "linen" },
+    { "shape": "leg", "from": [0.255, 0, 0.25], "to": [0.225, 0.165, 0.22], "radius": 0.013, "tip": 0.026, "mirror": "xz", "finish": "wood" }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Table ronde en chêne, Ø 110 cm",
+  "mount": "floor",
+  "size": [1.1, 0.75, 1.1],
+  "finishes": {
+    "oak": { "color": "#b08a5e", "roughness": 0.65, "surface": "oak" },
+    "shadow": { "color": "#8a6a45", "roughness": 0.7, "surface": "oak" }
+  },
+  "parts": [
+    { "shape": "slab", "outline": "oval", "at": [0, 0.7325, 0], "size": [1.1, 0.035, 1.1], "edge": 0.006, "under": 0.022, "finish": "oak" },
+    { "shape": "slab", "outline": "oval", "at": [0, 0.7, 0], "size": [0.52, 0.03, 0.52], "edge": 0.004, "finish": "shadow" },
+    { "shape": "leg", "from": [0.33, 0, 0.33], "to": [0.215, 0.715, 0.215], "radius": 0.019, "tip": 0.036, "mirror": "xz", "finish": "oak" },
+    { "shape": "leg", "from": [-0.232, 0.6, -0.232], "to": [0.232, 0.6, 0.232], "radius": 0.013, "finish": "shadow" },
+    { "shape": "leg", "from": [-0.232, 0.6, 0.232], "to": [0.232, 0.6, -0.232], "radius": 0.013, "finish": "shadow" }
+  ]
+}
