@@ -230,7 +230,8 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
   onDown = e => {
     if (press) { press.many = true; return; }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    press = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), many: false };
+    // Event times, not the clock: a slow frame between press and release must not lose a tap.
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp, many: false };
     if (!selected) return;
     const target = hit(e), item = shapeOf(selected);
     if (!item || target?.kind !== 'furniture' || target.uid !== selected) return;
@@ -261,7 +262,7 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
 
   const release = (e: PointerEvent) => {
     if (!press || press.id !== e.pointerId) return;
-    const tap = e.type === 'pointerup' && !press.many && performance.now() - press.at < 600
+    const tap = e.type === 'pointerup' && !press.many && e.timeStamp - press.at < 600
       && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 8;
     press = null;
     controls.enabled = true;

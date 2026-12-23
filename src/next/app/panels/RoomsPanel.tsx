@@ -48,14 +48,14 @@ export function RoomsPanel({ state, room, selected, problem, section, setSection
 
   return (
     <>
-      <h2>{tr('Les pièces', 'The rooms')}</h2>
+      {/* The chosen piece comes first, so its buttons are in reach on a phone. */}
+      {selected ? <Selected state={state} uid={selected} problem={problem} actions={actions} />
+        : <h2>{tr('Les pièces', 'The rooms')}</h2>}
       <div className="chips" role="group" aria-label={tr('Pièce', 'Room')}>
         {ROOM_IDS.map(id => (
           <button key={id} aria-pressed={id === room} onClick={() => actions.setRoom(id)}>{tr(...ROOM_NAMES[id])}</button>
         ))}
       </div>
-
-      {selected && <Selected state={state} uid={selected} problem={problem} actions={actions} />}
 
       <Fold title={tr('Meubles ici', 'Furniture here')} hint={String(here.length)} {...fold('list')}>
         {here.length ? (

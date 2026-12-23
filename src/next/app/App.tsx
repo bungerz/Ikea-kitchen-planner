@@ -57,6 +57,8 @@ export function App({ store, notice: loadNotice }: { store: Store; notice: Notic
   const selected = chosen && (design.items.some(i => i.uid === chosen) || design.placed.some(p => p.uid === chosen))
     ? chosen : null;
 
+  const latest = useRef(selected);
+  latest.current = selected;
   useEffect(() => { view.current?.select(selected); }, [selected, state]);
   useEffect(() => { if (selected) panel.current?.scrollTo({ top: 0 }); }, [selected]);
   useEffect(() => { panel.current?.scrollTo({ top: 0 }); }, [tab]);
@@ -143,7 +145,7 @@ export function App({ store, notice: loadNotice }: { store: Store; notice: Notic
       : spotFor(piece, target, design, { ...project.pieces, [piece.id]: piece });
     act(placePiece(piece, { uid, pieceId: piece.id, room: target, x: spot.x, z: spot.z, rotY: spot.rotY }, replaces));
     setRoom(target);
-    setShown(target);
+    setShown(now => now === 'all' ? now : target);
     setTab('rooms');
     setOpen(true);
     show(uid);
@@ -227,7 +229,7 @@ export function App({ store, notice: loadNotice }: { store: Store; notice: Notic
         </header>
 
         <main className="view">
-          <View3D store={store} view={view} events={events} onReady={() => view.current?.select(selected)} />
+          <View3D store={store} view={view} events={events} onReady={() => view.current?.select(latest.current)} />
           <select className="where" aria-label={tr('Vue', 'View')} value={shown} onChange={e => {
             const next = e.target.value as ViewId;
             if (tab === 'rooms' && ROOM_IDS.includes(next as RoomId)) chooseRoom(next as RoomId);
