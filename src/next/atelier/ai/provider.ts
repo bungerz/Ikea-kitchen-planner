@@ -2,8 +2,8 @@
 
 /** An image is a data URL. */
 export type Part = { text: string } | { image: string };
-/** `raw` is the model's own turn, sent back exactly as it came. */
-export type Turn = { role: 'user'; parts: Part[] } | { role: 'model'; raw: unknown };
+/** `raw` is the turn of the model named beside it, sent back to that model exactly as it came. */
+export type Turn = { role: 'user'; parts: Part[] } | { role: 'model'; raw: unknown; model?: string };
 
 export interface AiRequest {
   model: string;

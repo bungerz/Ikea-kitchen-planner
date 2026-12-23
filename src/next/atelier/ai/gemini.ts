@@ -18,7 +18,7 @@ export function redact(text: string, key: string) {
   return (key ? text.split(key).join('[key]') : text).replace(/AIza[\w-]{10,}|AQ\.[\w.-]{10,}/g, '[key]').slice(0, 300);
 }
 
-interface Failure { code?: number; status?: string; message?: string; details?: { reason?: string }[] }
+interface Failure { code?: number; status?: string; message?: string; details?: { reason?: string; retryDelay?: string; violations?: { quotaId?: string }[] }[] }
 
 function explain(error: Failure, status: number): ErrorCode {
   const message = error.message ?? '';
@@ -26,6 +26,8 @@ function explain(error: Failure, status: number): ErrorCode {
   if (error.status === 'FAILED_PRECONDITION' && /billing|free tier/i.test(message)) return 'plan';
   // A quota of zero: this model is not part of the free tier.
   if (status === 429 && /limit: 0\b/.test(message)) return 'plan';
+  // The day's allowance: waiting a minute would not help.
+  if (status === 429 && error.details?.some(d => d.violations?.some(v => /PerDay/i.test(v.quotaId ?? '')))) return 'daily';
   return STATUS[status] ?? 'server';
 }
 
@@ -43,12 +45,19 @@ function part(p: Part) {
   return { inlineData: { mimeType, data } };
 }
 
+/** Another model cannot read the signatures of the one that wrote the turn. */
+function modelTurn(turn: { raw: unknown; model?: string }, model: string) {
+  if (!turn.model || turn.model === model) return turn.raw;
+  const raw = turn.raw as { role: string; parts: any[] };
+  return { ...raw, parts: raw.parts.filter(p => typeof p.text === 'string').map(p => ({ text: p.text })) };
+}
+
 export function requestBody(r: AiRequest, format = true) {
   // The deepest level of the best model can spend the whole answer on thinking.
   const thinkingLevel = r.model === BEST && r.effort === 'high' ? 'medium' : r.effort;
   return {
     systemInstruction: { parts: [{ text: r.system }] },
-    contents: r.turns.map(t => t.role === 'user' ? { role: 'user', parts: t.parts.map(part) } : t.raw),
+    contents: r.turns.map(t => t.role === 'user' ? { role: 'user', parts: t.parts.map(part) } : modelTurn(t, r.model)),
     ...(r.web ? { tools: [{ urlContext: {} }, ...(r.web.search ? [{ googleSearch: {} }] : [])] } : {}),
     generationConfig: {
       maxOutputTokens: MAX_TOKENS,
@@ -111,7 +120,7 @@ async function readStream(response: Response, model: string, onChunk: (character
   const refused = blocked || ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY'].includes(finish);
   return {
     text: parts.map(p => p.text ?? '').join(''), stop: refused ? 'refusal' : finish === 'MAX_TOKENS' ? 'truncated' : 'done',
-    turn: { role: 'model', raw: { role: 'model', parts } }, usage, model, read, searched
+    turn: { role: 'model', raw: { role: 'model', parts }, model }, usage, model, read, searched
   };
 }
 
@@ -151,7 +160,7 @@ export function geminiProvider(apiKey: string, fetcher: typeof fetch = (...a) =>
           // Should the answer format itself be refused, ask again with the prompt's word alone.
           if (code === 'request' && response.status === 400 && format) { format = false; attempt--; continue; }
           if (!['rate', 'server', 'overloaded'].includes(code) || attempt >= ATTEMPTS) throw new AtelierError(code, detail);
-          const after = Number(response.headers.get('retry-after'));
+          const after = Number(response.headers.get('retry-after')) || parseFloat(error.details?.find(d => d.retryDelay)?.retryDelay ?? '');
           await wait(Math.min(30_000, after > 0 ? after * 1000 : 2000 * 2 ** (attempt - 1)), controller.signal);
         }
       } catch (error) {

@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { AddFurnitureProps, FurniturePiece } from '../contracts.ts';
 import { buildBlueprint, type Blueprint } from '../furniture/blueprint.ts';
 import { AtelierError, type ErrorCode } from './ai/errors.ts';
+import { forgetSpent, withFallback } from './ai/fallback.ts';
 import { geminiProvider } from './ai/gemini.ts';
 import { readKey, writeKey } from './ai/key.ts';
-import { cost, loadModel, saveModel, type ModelId } from './ai/models.ts';
+import { cost, loadModel, modelName, saveModel, type ModelId } from './ai/models.ts';
 import { cleanUrl, createModel, lookupProduct, refineModel, reviewModel, type Candidate, type Product, type Run, type Stage } from './ai/pipeline.ts';
 import { EXAMPLES } from './examples.ts';
 import { applyLookup, EMPTY, priceOf, sizeInMetres, type Form } from './form.ts';
@@ -77,7 +78,7 @@ export default function AddFurniture({ lang, piece, onAdd, onClose }: AddFurnitu
     const timer = setInterval(() => setJob(j => j && { ...j, seconds: Math.round((Date.now() - started) / 1000) }), 1000);
     let painted = 0;
     const run: Run = {
-      provider: geminiProvider(key), model, signal: mine.signal,
+      provider: withFallback(geminiProvider(key), used => setJob(j => j && { ...j, model: modelName(used), characters: 0 })), model, signal: mine.signal,
       onStage: (stage, repair = 0) => setJob(j => j && { ...j, stage, repair, characters: 0 }),
       onProgress: characters => {
         if (Date.now() - painted < 300) return;
@@ -241,8 +242,8 @@ export default function AddFurniture({ lang, piece, onAdd, onClose }: AddFurnitu
 
       {keyOpen && (
         <KeyPanel t={t} onSaved={() => setKeyOpen(false)} hasKey={!!key} model={model}
-          onKey={value => { const ok = writeKey(value); if (ok) { setKey(readKey()); setFailure(null); } return ok; }}
-          onModel={m => { setModel(m); saveModel(m); }} />
+          onKey={value => { const ok = writeKey(value); if (ok) { forgetSpent(); setKey(readKey()); setFailure(null); } return ok; }}
+          onModel={m => { setModel(m); saveModel(m); forgetSpent(); }} />
       )}
 
       {failure && (

@@ -41,7 +41,7 @@ export function KeyPanel({ t, hasKey, model, onKey, onModel, onSaved }: Props) {
         {([[QUICK, t.quick], [BEST, t.best]] as const).map(([id, label]) => (
           <label key={id}>
             <input type="radio" name="atelier-model" checked={model === id} onChange={() => onModel(id)} />
-            <span title={id}>{label}</span>
+            <span>{label}</span>
           </label>
         ))}
       </fieldset>

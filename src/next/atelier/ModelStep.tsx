@@ -6,7 +6,7 @@ import type { Strings } from './strings.ts';
 import { Viewer } from './Viewer.tsx';
 
 export interface Version { candidate: Candidate; label: string }
-export interface Job { stage: Stage; repair: number; characters: number; seconds: number }
+export interface Job { stage: Stage; repair: number; characters: number; seconds: number; model?: string }
 
 interface Props {
   t: Strings; locale: string; form: Form; versions: Version[]; index: number; job: Job | null;
@@ -25,7 +25,7 @@ export function Progress({ t, locale, job, onCancel }: { t: Strings; locale: str
       <div role="status">
         <p>{t.stage[job.stage]}</p>
         <p className="atelier-hint" aria-live="off">
-          {job.seconds} s{job.characters > 0 && ` · ${t.received(job.characters.toLocaleString(locale))}`}. {t.long}
+          {job.model && `${t.using} ${job.model} · `}{job.seconds} s{job.characters > 0 && ` · ${t.received(job.characters.toLocaleString(locale))}`}. {t.long}
         </p>
       </div>
       <button type="button" className="atelier-button atelier-quiet" onClick={onCancel}>{t.cancel}</button>

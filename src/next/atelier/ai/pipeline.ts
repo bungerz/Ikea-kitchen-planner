@@ -192,7 +192,7 @@ export async function lookupProduct(url: string, lang: Lang, run: Run): Promise<
   run.onStage?.('read');
   // Search is not part of the free tier: without it, the link itself can still be read.
   const reply = await ask(true).catch(error => {
-    if (error instanceof AtelierError && ['plan', 'rate', 'request', 'permission'].includes(error.code)) return ask(false);
+    if (error instanceof AtelierError && ['plan', 'rate', 'daily', 'request', 'permission'].includes(error.code)) return ask(false);
     throw error;
   });
   const found = parse(reply.text);
