@@ -18,7 +18,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run build
+      - run: OLD_APP=1 npm run build
       - name: Install an isolated browser runner
         run: |
           npm install --prefix "$RUNNER_TEMP/capture" --no-save --package-lock=false playwright@1.62.1
@@ -32,10 +32,10 @@ jobs:
           curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4173/Ikea-kitchen-planner/ -o /dev/null
       - name: Doors, offline placement, shopping exports and undo
         id: workspace
-        run: node benchmarks/workspace.mjs http://127.0.0.1:4173/Ikea-kitchen-planner/ captures
+        run: node benchmarks/workspace.mjs http://127.0.0.1:4173/Ikea-kitchen-planner/old.html captures
       - name: Realtime and progressive trace at three viewport sizes
         if: success() || steps.workspace.outcome == 'failure'
-        run: node benchmarks/capture.mjs http://127.0.0.1:4173/Ikea-kitchen-planner/ captures --plain
+        run: node benchmarks/capture.mjs http://127.0.0.1:4173/Ikea-kitchen-planner/old.html captures --plain
       - name: Save screenshots, exports and per-viewport results
         if: always()
         uses: actions/upload-artifact@v4

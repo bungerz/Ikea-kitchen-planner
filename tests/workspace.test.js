@@ -10,7 +10,7 @@ import { TOOL_MODES } from '../src/core/toolModes.js';
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 
 test('workspace keeps a single matching target for every static accessible reference', () => {
-  const html = read('index.html');
+  const html = read('old.html');
   const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
   assert.equal(new Set(ids).size, ids.length);
   for (const [, target] of html.matchAll(/\s(?:aria-controls|aria-labelledby|for)="([^"]+)"/g)) {

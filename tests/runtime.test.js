@@ -227,9 +227,9 @@ test('all Spatial Studio UI panels, contextual inspector variants, themes & inte
   tm.clearAll();
   tm.setActive(false);
 
-  // Verify every getElementById in main.js, panels.js, inspector.js & budgetPanel.js exists in index.html or dynamic UI templates
+  // Verify every getElementById in main.js, panels.js, inspector.js & budgetPanel.js exists in old.html or dynamic UI templates
   const templateSources = [
-    fs.readFileSync('index.html', 'utf8'),
+    fs.readFileSync('old.html', 'utf8'),
     fs.readFileSync('src/ui/panels.js', 'utf8'),
     fs.readFileSync('src/ui/inspector.js', 'utf8'),
     fs.readFileSync('src/ui/budgetPanel.js', 'utf8')
@@ -238,7 +238,7 @@ test('all Spatial Studio UI panels, contextual inspector variants, themes & inte
   for (const f of ['src/main.js', 'src/ui/panels.js', 'src/ui/inspector.js', 'src/ui/budgetPanel.js']) {
     const code = fs.readFileSync(f, 'utf8');
     for (const m of code.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)) {
-      assert.ok(knownIds.has(m[1]), `Missing DOM id="${m[1]}" in index.html/templates (referenced in ${f})`);
+      assert.ok(knownIds.has(m[1]), `Missing DOM id="${m[1]}" in old.html/templates (referenced in ${f})`);
     }
   }
 });

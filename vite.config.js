@@ -10,8 +10,9 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     rollupOptions: {
-      // look.html is the rendering test page. index.html stays the current app.
-      input: ['index.html', 'look.html', 'next.html', 'atelier.html'],
+      // Only the app is shipped. The dev server also serves look.html and atelier.html (test pages)
+      // and old.html (the previous app, built on request for its own browser checks).
+      input: process.env.OLD_APP ? ['index.html', 'old.html'] : ['index.html'],
       output: {
         manualChunks(id) {
           if (id.includes('three-gpu-pathtracer') || id.includes('three-mesh-bvh')) {
