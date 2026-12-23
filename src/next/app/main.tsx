@@ -1,3 +1,19 @@
 import { createRoot } from 'react-dom/client';
+import { loadState, saveState, type Storage } from '../store/persist';
+import { createStore } from '../store/store';
+import { App } from './App';
+import './app.css';
 
-createRoot(document.getElementById('app')!).render(<main>CASSIOPÉE</main>);
+/** Reading the property itself can throw in private browsing. */
+function browserStorage(): Storage {
+  try { return window.localStorage; }
+  catch { return { getItem() { throw new Error('unavailable'); }, setItem() { throw new Error('unavailable'); } }; }
+}
+
+const storage = browserStorage();
+const { state, notice, writable } = loadState(storage);
+// Keep the imported or repaired project, so the first run happens once.
+if (writable && (notice === 'imported' || notice === 'invalid')) saveState(storage, state);
+const store = createStore(state, { save: next => !writable || saveState(storage, next) });
+
+createRoot(document.getElementById('app')!).render(<App store={store} notice={notice} />);
