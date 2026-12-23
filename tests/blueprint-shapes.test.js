@@ -118,3 +118,21 @@ test('occlusion darkens soft parts only, on a copy of the material', () => {
   };
   assert.ok(shade(lower, .1) < shade(upper, .09) - .2, `${shade(lower, .1)} against ${shade(upper, .09)}`);
 });
+
+test('shade runs on across triangles that do not share their corners', () => {
+  const sofa = JSON.parse(readFileSync(new URL('../src/next/furniture/celestin.json', import.meta.url)));
+  const { group } = buildBlueprint(sofa);
+  let shaded = 0;
+  group.traverse(o => {
+    const { color, position } = o.geometry?.attributes ?? {};
+    if (!color) return;
+    const seen = new Map();
+    for (let i = 0; i < position.count; i++) {
+      const key = [position.getX(i), position.getY(i), position.getZ(i)].map(v => v.toFixed(6)).join();
+      if (seen.has(key)) assert.ok(Math.abs(seen.get(key) - color.getX(i)) < 1e-6, `split shade at ${key}`);
+      seen.set(key, color.getX(i));
+      if (color.getX(i) < .8) shaded++;
+    }
+  });
+  assert.ok(shaded > 1000, 'crevices are darkened');
+});

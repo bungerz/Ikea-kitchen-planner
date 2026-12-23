@@ -72,19 +72,17 @@ function voxels(meshes: Mesh[], floor: boolean) {
 
 /** Gives points hidden inside another part the shade of their visible neighbours, so that
  * they do not bleed dark streaks over it, then evens out ray noise. */
-function soften(values: Float32Array, index: ArrayLike<number> | null) {
+function soften(values: Float32Array, corner: Uint32Array) {
   let current = values;
-  const corners = index?.length ?? values.length;
-  const at = (i: number) => index ? index[i] : i;
   for (let pass = 0; pass < 10; pass++) {
     const sum = new Float32Array(values.length), count = new Uint16Array(values.length);
-    for (let i = 0; i < corners; i += 3) {
+    for (let i = 0; i < corner.length; i += 3) {
       for (let k = 0; k < 3; k++) {
         for (const other of [1, 2]) {
-          const from = at(i + (k + other) % 3);
+          const from = corner[i + (k + other) % 3];
           if (current[from] < 0) continue;
-          sum[at(i + k)] += current[from];
-          count[at(i + k)]++;
+          sum[corner[i + k]] += current[from];
+          count[corner[i + k]]++;
         }
       }
     }
@@ -120,23 +118,25 @@ export function bakeOcclusion(soft: Mesh[], solid: Mesh[], floor: boolean) {
     }
     return Math.min(1, blocked / RAYS * 1.1);
   };
-  // Unshared corners of the same vertex get the same value.
-  const seen = new Map<number, number>();
   const materials = new Map<Material, Material>();
   for (const mesh of soft) {
     const { position, normal } = mesh.geometry.attributes, index = mesh.geometry.index;
-    const blocked = new Float32Array(position.count);
+    // Triangles may not share their corners: join those at the same place, so that shade runs on.
+    const ids = new Map<number, number>(), point = new Uint32Array(position.count), first: number[] = [];
     for (let i = 0; i < position.count; i++) {
+      const key = (Math.round(position.getX(i) * 1e4) * 131072 + Math.round(position.getY(i) * 1e4)) * 131072 + Math.round(position.getZ(i) * 1e4);
+      let id = ids.get(key);
+      if (id === undefined) { ids.set(key, id = first.length); first.push(i); }
+      point[i] = id;
+    }
+    const blocked = Float32Array.from(first, i => {
       p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
       n.fromBufferAttribute(normal, i).transformDirection(mesh.matrixWorld);
-      const key = ((Math.round(p.x * 500) + 4096) * 8192 + Math.round(p.y * 500) + 4096) * 8192 + Math.round(p.z * 500) + 4096
-        + ((Math.round(n.x) + 1) * 9 + (Math.round(n.y) + 1) * 3 + Math.round(n.z) + 1) / 32;
-      let value = seen.get(key);
-      if (value === undefined) seen.set(key, value = sample());
-      blocked[i] = value;
-    }
+      return sample();
+    });
+    const shade = soften(blocked, index ? Uint32Array.from(index.array, i => point[i]) : point);
     const color = new Float32Array(position.count * 3);
-    soften(blocked, index?.array ?? null).forEach((value, i) => color.fill(1 - STRENGTH * value, i * 3, i * 3 + 3));
+    point.forEach((id, i) => color.fill(1 - STRENGTH * shade[id], i * 3, i * 3 + 3));
     mesh.geometry.setAttribute('color', new BufferAttribute(color, 3));
     // Materials may be shared with hard parts, or lent by the caller: tint a copy.
     const source = mesh.material as Material;
