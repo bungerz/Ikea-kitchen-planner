@@ -96,3 +96,39 @@ export function spotFor(piece: FurniturePiece, roomId: string, design: Design, p
   const item = best!.item;
   return { x: item.x, z: item.z, rotY: item.rotY ?? 0, problem: problemAt(item, items) };
 }
+
+// A described piece carries no category, so its name says what it is.
+const KINDS: [string, RegExp][] = [
+  ['sofa', /canap|sofa|banquette/i], ['armchair', /fauteuil|armchair/i], ['coffeeTable', /table basse|coffee table/i],
+  ['nightstand', /chevet|nightstand|bedside/i], ['tvUnit', /meuble t[ée]l[ée]|meuble tv|\btv (unit|stand|console)/i],
+  ['desk', /\bbureau\b|\bdesk\b/i], ['diningTable', /\btable\b/i], ['bed', /\blit\b|\bbed\b/i],
+  ['wardrobe', /armoire|dressing|penderie|wardrobe/i], ['sideboard', /buffet|sideboard|enfilade/i],
+  ['rug', /\btapis\b|\brug\b/i], ['plant', /\bplante\b|\bplant\b|olivier/i]
+];
+export const kindOfName = (name: string) => KINDS.find(([, words]) => words.test(name))?.[0];
+
+/** What already stands in the room and serves the same purpose as `piece`. Other copies
+ * of the piece itself do not count. */
+export function sameKind(piece: FurniturePiece, roomId: string, design: Design, pieces: Pieces): string[] {
+  const hanging = piece.blueprint.mount === 'ceiling';
+  const kind = kindOfName(piece.name);
+  if (!hanging && !kind) return [];
+  const others = design.placed.filter(p => {
+    const other = pieces[p.pieceId];
+    if (!other || p.room !== roomId || p.pieceId === piece.id) return false;
+    return hanging ? other.blueprint.mount === 'ceiling'
+      : other.blueprint.mount === 'floor' && kindOfName(other.name) === kind;
+  }).map(p => p.uid);
+  if (hanging) return others;
+  return [...design.items.filter(i => i.room === roomId && i.kind === kind).map(i => i.uid), ...others];
+}
+
+/** Where `piece` goes when it takes the place of something: same position and heading,
+ * pushed back inside the room if it is too big for that spot. */
+export function poseInPlaceOf(piece: FurniturePiece, roomId: string, old: { x: number; z: number; rotY?: number }) {
+  const rotY = old.rotY ?? 0;
+  if (piece.blueprint.mount === 'ceiling') return { x: old.x, z: old.z, rotY };
+  const item = asItem({ uid: 'draft', pieceId: piece.id, room: roomId, x: old.x, z: old.z, rotY }, piece);
+  const at = problemAt(item, [item]) === 'bounds' ? clampToRoom(item, old.x, old.z) : { x: old.x, z: old.z };
+  return { ...at, rotY };
+}

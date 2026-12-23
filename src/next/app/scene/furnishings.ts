@@ -1,20 +1,20 @@
 /* One 3D object per piece of furniture, standing at its holder's origin. */
-import { BoxGeometry, Box3, Color, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
-import type { Material, Object3D } from 'three';
+import { BoxGeometry, Box3, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import type { Object3D } from 'three';
 import { buildFurnitureItemMesh } from '../../../builders/furniture3d.js';
 import { disposeObject3D } from '../../../core/dispose.js';
 import { getItemFootprint } from '../../../core/floorplan.js';
 import { loadModel } from '../../look/models';
 import { resurfaceItem, sofaModel, type Surfaces } from '../../look/room';
-import { scanned } from '../../look/surfaces';
 import { buildBlueprint, type Blueprint } from '../../furniture/blueprint';
+import { loadSurfaces } from '../../furniture/materials';
 import type { FurniturePiece } from '../../contracts';
 import type { Item } from '../../store/types';
 
 /** Materials and textures kept for the whole visit. Rebuilding a piece must not free them. */
 export function keep(material: any) {
   material.userData.shared = true;
-  for (const key of ['map', 'normalMap', 'roughnessMap']) if (material[key]) material[key].userData.shared = true;
+  for (const key of ['map', 'normalMap', 'roughnessMap', 'bumpMap']) if (material[key]) material[key].userData.shared = true;
   return material;
 }
 
@@ -78,35 +78,47 @@ export async function upgradeItem(item: Item, content: Object3D): Promise<Object
   return new Group().add(content, unit);
 }
 
-const finishes = new Map<string, Promise<Material>>();
-function finishMaterial(surface: 'linen' | 'walnut' | 'oak', color: string, roughness: number) {
-  const key = surface + color + roughness;
-  if (!finishes.has(key)) finishes.set(key, scanned(surface, {
-    tint: surface === 'linen' ? color : '#ffffff', roughness, relief: surface === 'linen' ? 1.2 : .6
-  }).then(m => {
-    // Wood scans are photographs. Tint them towards the product's own colour.
-    if (surface !== 'linen') {
-      const want = new Color(color), [r, g, b] = m.userData.averageColor;
-      m.color.setRGB(Math.min(3, want.r / r), Math.min(3, want.g / g), Math.min(3, want.b / b));
-    }
-    return keep(m);
-  }));
-  return finishes.get(key)!;
-}
+/* Building a described piece can take a second or two, so each one is built once and
+ * copied. Its geometry and materials stay until the description changes. */
+const built = new Map<string, { blueprint: Blueprint; group: Promise<Group> }>();
 
-/** Build a described product. A description that cannot be drawn shows as a plain box. */
-export async function pieceContent(piece: FurniturePiece): Promise<Object3D> {
+async function build(piece: FurniturePiece): Promise<Group> {
   const blueprint: Blueprint = piece.blueprint;
+  let group: Group;
   try {
-    const loaded = await Promise.all(Object.entries(blueprint.finishes)
-      .filter(([, f]) => f.surface)
-      .map(async ([id, f]) => [id, await finishMaterial(f.surface!, f.color, f.roughness ?? .9)] as const));
-    return buildBlueprint(blueprint, Object.fromEntries(loaded)).group;
+    group = buildBlueprint(blueprint, await loadSurfaces(blueprint)).group;
   } catch (error) {
     console.warn('Piece could not be drawn', piece.id, error);
     const [w, h, d] = blueprint.size;
-    const stand = box(w, h, d);
-    if (blueprint.mount === 'ceiling') stand.position.y = -h - .6;
-    return stand;
+    group = box(w, h, d);
+    if (blueprint.mount === 'ceiling') group.position.y = -h - .6;
   }
+  group.traverse(o => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry.userData.shared = true;
+    for (const m of [mesh.material].flat()) keep(m);
+  });
+  return group;
+}
+
+function release(group: Group) {
+  const owned = new Set<{ dispose(): void }>();
+  group.traverse(o => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    owned.add(mesh.geometry);
+    for (const m of [mesh.material].flat()) owned.add(m);
+  });
+  owned.forEach(part => part.dispose());
+}
+
+export async function pieceContent(piece: FurniturePiece): Promise<Object3D> {
+  let entry = built.get(piece.id);
+  if (entry?.blueprint !== piece.blueprint) {
+    void entry?.group.then(release);
+    entry = { blueprint: piece.blueprint, group: build(piece) };
+    built.set(piece.id, entry);
+  }
+  return (await entry.group).clone();
 }

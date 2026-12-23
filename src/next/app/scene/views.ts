@@ -17,10 +17,9 @@ export function cameraFor(view: ViewId, aspect: number) {
   }
   const room = (ROOMS as any[]).find(r => r.id === view)!;
   const [position, target, fov] = FRAMED[view] ?? [room.camera.pos, room.camera.target, 62];
-  // A narrow screen sees more from top to bottom so the sides do not disappear.
-  const half = Math.tan(fov * Math.PI / 360) * Math.max(1, 1.15 / aspect);
-  return {
-    position: new Vector3(...position), target: new Vector3(...target),
-    fov: Math.min(82, Math.atan(half) * 360 / Math.PI)
-  };
+  return { position: new Vector3(...position), target: new Vector3(...target), fov: fovFor(fov, aspect) };
 }
+
+/** A vertical field of view that keeps enough width on a narrow screen. */
+export const fovFor = (fov: number, aspect: number) =>
+  Math.min(78, Math.atan(Math.tan(fov * Math.PI / 360) * Math.max(1, 1.15 / aspect)) * 360 / Math.PI);

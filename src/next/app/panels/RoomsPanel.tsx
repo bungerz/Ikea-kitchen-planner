@@ -5,7 +5,7 @@ import { ROOM_WALL_SPECS } from '../../../core/floorplan.js';
 import { furnitureLine } from '../../../core/budget.js';
 import type { FurniturePiece } from '../../contracts';
 import { nameOf, setFixture, setPaint } from '../../store/commands';
-import type { Problem } from '../../store/place';
+import { sameKind, type Problem } from '../../store/place';
 import type { Command } from '../../store/store';
 import type { AppState } from '../../store/types';
 import { PROBLEMS, ROOM_IDS, ROOM_NAMES, sizeText, useLang, type RoomId } from '../i18n';
@@ -26,6 +26,8 @@ export type RoomActions = {
   turn(uid: string): void;
   remove(uid: string): void;
   place(piece: FurniturePiece, replaces?: string): void;
+  /** Move a placed piece to where another thing stands, and remove that thing. */
+  swap(uid: string, oldUid: string): void;
   create(correct?: FurniturePiece): void;
 };
 
@@ -69,21 +71,27 @@ export function RoomsPanel({ state, room, selected, problem, section, setSection
 
       <Fold title={tr('Ajouter', 'Add')} {...fold('add')}>
         <ul className="pieces">
-          {Object.values(project.pieces).map(piece => (
-            <li key={piece.id}>
-              {piece.photo && <img src={piece.photo} alt="" />}
-              <span>
-                <b>{piece.name}</b>
-                <small>{sizeText(piece.blueprint.size)} · <Price value={piece.price} /></small>
-              </span>
-              <span className="row">
-                <button className="primary" onClick={() => actions.place(piece)}
-                  aria-label={tr('Placer ', 'Place ') + piece.name}>{tr('Placer', 'Place')}</button>
-                <button onClick={() => actions.create(piece)}
-                  aria-label={tr('Corriger ', 'Correct ') + piece.name}>{tr('Corriger', 'Correct')}</button>
-              </span>
-            </li>
-          ))}
+          {Object.values(project.pieces).map(piece => {
+            const old = sameKind(piece, room, design, project.pieces)[0];
+            return (
+              <li key={piece.id}>
+                {piece.photo && <img src={piece.photo} alt="" />}
+                <span>
+                  <b>{piece.name}</b>
+                  <small>{sizeText(piece.blueprint.size)} · <Price value={piece.price} /></small>
+                </span>
+                <span className="row">
+                  {old && <button className="primary" onClick={() => actions.place(piece, old)}>
+                    {tr('Remplacer « ', 'Replace “') + nameOf(state, old, lang === 'fr') + tr(' »', '”')}
+                  </button>}
+                  <button className={old ? '' : 'primary'} onClick={() => actions.place(piece)}
+                    aria-label={tr('Placer ', 'Place ') + piece.name}>{old ? tr('Placer à côté', 'Add beside') : tr('Placer', 'Place')}</button>
+                  <button onClick={() => actions.create(piece)}
+                    aria-label={tr('Modifier ', 'Edit ') + piece.name}>{tr('Modifier', 'Edit')}</button>
+                </span>
+              </li>
+            );
+          })}
         </ul>
         <button className="wide primary" onClick={() => actions.create()}>{tr('Ajouter un meuble', 'Add a piece')}</button>
         <p className="note">{tr('À partir de photos d’un produit, à sa taille réelle.', 'From photos of a product, at its real size.')}</p>
@@ -136,6 +144,7 @@ function Selected({ state, uid, problem, actions }: {
   const size = piece ? sizeText(piece.blueprint.size) : (furnitureLine(item, lang === 'fr') as any).dimensions + ' cm';
   const swaps = hanging ? [] : Object.values(state.project.pieces)
     .filter(p => p.blueprint.mount === 'floor' && p.id !== piece?.id);
+  const twins = placed && piece ? sameKind(piece, placed.room, state.design, state.project.pieces) : [];
 
   return (
     <section className="selected" aria-label={tr('Meuble choisi', 'Chosen piece')}>
@@ -148,8 +157,14 @@ function Selected({ state, uid, problem, actions }: {
         {problem ? tr(...PROBLEMS[problem])
           : tr('Glissez-le dans la vue, ou utilisez les flèches du clavier.', 'Drag it in the view, or use the arrow keys.')}
       </p>
+      {twins.map(old => (
+        <button key={old} className="wide primary" onClick={() => actions.swap(uid, old)}>
+          {tr('Remplacer « ', 'Replace “') + nameOf(state, old, lang === 'fr') + tr(' »', '”')}
+        </button>
+      ))}
       <div className="row">
         {!hanging && <button onClick={() => actions.turn(uid)}>{tr('Tourner', 'Turn')}</button>}
+        {piece && <button onClick={() => actions.create(piece)}>{tr('Modifier', 'Edit')}</button>}
         <button className="danger" onClick={() => actions.remove(uid)}>{tr('Retirer', 'Remove')}</button>
       </div>
       {swaps.length > 0 && (

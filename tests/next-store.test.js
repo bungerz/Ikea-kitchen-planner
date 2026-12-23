@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { createStore } from '../src/next/store/store.ts';
 import { SEED_PIECES, defaultState } from '../src/next/store/seed.ts';
 import {
-  moveThing, placePiece, removeThing, replaceDesign, setBudget, setKitchen, setPaint, setPrefs, setPurchase, updatePiece
+  moveThing, placePiece, removeThing, replaceDesign, setBudget, setKitchen, setPaint, setPrefs, setPurchase, takePlaceOf,
+  updatePiece
 } from '../src/next/store/commands.ts';
 import { shoppingList, snapshotOf } from '../src/next/store/shopping.ts';
-import { CEILING_Y, asItem, floorItems, problemAt, replacedPoints, spotFor } from '../src/next/store/place.ts';
+import { CEILING_Y, asItem, floorItems, problemAt, replacedPoints, sameKind, spotFor } from '../src/next/store/place.ts';
 
 const sofa = SEED_PIECES['seed-celestin'], lamp = SEED_PIECES['seed-alara'];
 const row = (store, start) => shoppingList(store.getState()).rows.find(r => r.key.startsWith(start));
@@ -147,4 +148,24 @@ test('a price is never invented, but one can be entered', () => {
   assert.equal(store.getState().project.budgetEur, 9000);
   store.undo();
   assert.equal(store.getState().project.budgetEur, null);
+});
+
+test('a new piece is offered the place of one of the same kind, and takes it in one step', () => {
+  const store = createStore(defaultState(), { save: () => true });
+  const offers = () => sameKind(sofa, 'sejour', store.getState().design, store.getState().project.pieces);
+  assert.deepEqual(offers(), ['sofa-sejour']);
+  assert.deepEqual(sameKind({ ...sofa, id: 'x', name: 'Table basse ronde' }, 'sejour', store.getState().design, {}), ['coffee-sejour']);
+  assert.deepEqual(sameKind({ ...sofa, id: 'x', name: 'Objet' }, 'sejour', store.getState().design, {}), []);
+
+  place(store, sofa, 'sejour');
+  assert.deepEqual(offers(), ['sofa-sejour'], 'the piece does not offer to replace itself');
+  const before = store.getState().design, old = before.items.find(i => i.uid === 'sofa-sejour');
+  assert.ok(store.dispatch(takePlaceOf(store.getState(), 'p1', 'sofa-sejour')));
+  const { design } = store.getState();
+  assert.ok(!design.items.some(i => i.uid === 'sofa-sejour'));
+  const [moved] = design.placed;
+  assert.deepEqual([moved.x, moved.z, moved.rotY], [old.x, old.z, old.rotY]);
+  store.undo();
+  assert.deepEqual(store.getState().design, before);
+  assert.equal(store.dispatch(takePlaceOf(store.getState(), 'p1', 'missing')), false);
 });

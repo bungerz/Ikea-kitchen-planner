@@ -1,7 +1,7 @@
 /* The 3D flat on screen: camera, drawing, tapping and dragging. It reads the store's
  * state and reports what the user does; it never changes the design itself. */
 import {
-  ACESFilmicToneMapping, AgXToneMapping, PCFSoftShadowMap, PerspectiveCamera, Plane, Raycaster, Scene, SRGBColorSpace,
+  ACESFilmicToneMapping, AgXToneMapping, Box3, PCFSoftShadowMap, PerspectiveCamera, Plane, Raycaster, Scene, SRGBColorSpace,
   Vector2, Vector3, WebGLRenderer
 } from 'three';
 import type { Intersection, Material, Mesh, Object3D } from 'three';
@@ -16,6 +16,7 @@ import { Flat } from './flat';
 import { Lighting, type LightMode } from './lighting';
 import { createMarker } from './marker';
 import { cameraFor, type ViewId } from './views';
+import { frame, wellSeen } from './framing';
 
 export type Pick =
   | { kind: 'furniture'; uid: string; room: string }
@@ -116,14 +117,56 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
 
   /* ---- Camera ---- */
   let tween: { t: number; from: [Vector3, Vector3, number]; to: [Vector3, Vector3, number] } | null = null;
-  function goTo(next: ViewId, instant = false) {
-    view = next;
-    const to = cameraFor(view, camera.aspect);
+  const POLAR = Math.PI * .56;
+  function move(to: { position: Vector3; target: Vector3; fov: number }, instant = false) {
     tween = {
       t: instant ? 1 : 0, from: [camera.position.clone(), controls.target.clone(), camera.fov],
       to: [to.position, to.target, to.fov]
     };
     step(0);
+  }
+  function goTo(next: ViewId, instant = false) {
+    view = next;
+    controls.maxPolarAngle = POLAR;
+    move(cameraFor(view, camera.aspect), instant);
+  }
+
+  function boundsOf(uid: string): Box3 | null {
+    const item = shapeOf(uid), holder = flat.holder(uid);
+    if (!item || !holder) return null;
+    const placed = current.design.placed.find(p => p.uid === uid);
+    if (!placed) return new Box3().setFromObject(holder);
+    // From the described size: the model itself may still be on its way.
+    const [w, h, d] = current.project.pieces[placed.pieceId].blueprint.size;
+    const c = Math.abs(Math.cos(placed.rotY)), s = Math.abs(Math.sin(placed.rotY));
+    const half = new Vector3((w * c + d * s) / 2, 0, (w * s + d * c) / 2);
+    const top = hanging(uid) ? holder.position.y : h;
+    return new Box3(new Vector3(placed.x - half.x, top - h, placed.z - half.z), new Vector3(placed.x + half.x, top, placed.z + half.z));
+  }
+
+  /** Move the camera only if the piece is not already wholly in view. */
+  function reveal(uid: string) {
+    const item = shapeOf(uid), box = boundsOf(uid);
+    if (!item || !box || box.isEmpty()) return;
+    const { apartmentShell, kitchenBuilder } = flat.parts;
+    const around = {
+      walls: [apartmentShell.root, kitchenBuilder.root],
+      others: [...current.design.items, ...current.design.placed]
+        .filter(o => o.uid !== uid && o.room === item.room && (o as Item).kind !== 'rug')
+        .flatMap(o => boundsOf(o.uid) ?? [])
+    };
+    // While the camera is moving, judge where it is going.
+    const eye = camera.clone();
+    if (tween) {
+      eye.position.copy(tween.to[0]);
+      eye.fov = tween.to[2];
+      eye.lookAt(tween.to[1]);
+    }
+    const inside = eye.position.y < 2.35, room = detectRoomAt(eye.position.x, eye.position.z) as { id: string } | null;
+    if ((!inside || !room || room.id === item.room || item.room === 'sejour') && wellSeen(eye, box, around)) return;
+    const shot = frame(box, item.room, item.rotY ?? 0, hanging(uid), camera.aspect, around);
+    controls.maxPolarAngle = shot.lookingUp ? Math.PI * .66 : POLAR;
+    move(shot);
   }
   function step(seconds: number) {
     if (!tween) return;
@@ -282,6 +325,7 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
       redraw();
     },
     goTo,
+    reveal,
     /** The floor direction that an arrow key points to on screen. */
     screenAxis(key: string) {
       const forward = controls.target.clone().sub(camera.position);

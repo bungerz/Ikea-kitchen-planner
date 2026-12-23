@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { FurniturePiece } from '../contracts';
-import { moveThing, placePiece, removeThing, setPrefs, updatePiece, type Pose } from '../store/commands';
+import { moveThing, placePiece, removeThing, setPrefs, takePlaceOf, updatePiece, type Pose } from '../store/commands';
 import { validPiece, type Notice } from '../store/persist';
-import { asItem, clampToRoom, spotFor, type Problem } from '../store/place';
+import { asItem, clampToRoom, poseInPlaceOf, spotFor, type Problem } from '../store/place';
 import type { Command, Store } from '../store/store';
 import type { Item, Label } from '../store/types';
 import { AddDialog } from './AddDialog';
@@ -128,37 +128,44 @@ export function App({ store, notice: loadNotice }: { store: Store; notice: Notic
     select(null);
   };
 
+  /** Select a piece and bring it into view. */
+  const show = (uid: string | null) => {
+    select(uid);
+    if (uid) view.current?.reveal(uid);
+  };
+
   const place = (piece: FurniturePiece, replaces?: string) => {
     const { design, project } = store.getState();
     const old = replaces ? shapeOf(replaces) : undefined;
     const uid = `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const target = (old?.room ?? room) as RoomId;
-    const pieces = { ...project.pieces, [piece.id]: piece };
-    const mounted = piece.blueprint.mount;
-    let spot = spotFor(piece, target, design, pieces);
-    if (old && mounted === 'floor') {
-      const draft = asItem({ uid, pieceId: piece.id, room: target, x: old.x, z: old.z, rotY: old.rotY ?? 0 }, piece);
-      spot = { ...clampToRoom(draft, old.x, old.z), rotY: old.rotY ?? 0, problem: null };
-    }
+    const spot = old ? poseInPlaceOf(piece, target, old)
+      : spotFor(piece, target, design, { ...project.pieces, [piece.id]: piece });
     act(placePiece(piece, { uid, pieceId: piece.id, room: target, x: spot.x, z: spot.z, rotY: spot.rotY }, replaces));
     setRoom(target);
-    select(uid);
+    setShown(target);
     setTab('rooms');
     setOpen(true);
-    if (shown !== target) look(target);
+    show(uid);
+  };
+  const swap = (uid: string, oldUid: string) => {
+    act(takePlaceOf(store.getState(), uid, oldUid));
+    show(uid);
   };
 
   const added = (piece: FurniturePiece) => {
     const correcting = dialog?.piece?.id === piece.id;
     setDialog(null);
     if (!validPiece(piece)) return say(tr('Ce meuble est incomplet et n’a pas été ajouté.', 'This piece is incomplete and was not added.'));
-    if (correcting) return act(updatePiece(piece));
-    place(piece);
+    if (!correcting) return place(piece);
+    // The library is not part of the undo history, so no undo is offered here.
+    const command = updatePiece(piece);
+    if (store.dispatch(command)) say(command.label);
   };
 
   const actions: RoomActions = {
-    act, turn, remove, place, setRoom: chooseRoom,
-    select: uid => select(uid),
+    act, turn, remove, place, swap, setRoom: chooseRoom,
+    select: show,
     create: piece => setDialog({ piece })
   };
 
@@ -173,7 +180,7 @@ export function App({ store, notice: loadNotice }: { store: Store; notice: Notic
       }
       setTab('rooms');
       if (ROOM_IDS.includes(pick.room as RoomId)) setRoom(pick.room as RoomId);
-      select(pick.kind === 'furniture' ? pick.uid : null);
+      show(pick.kind === 'furniture' ? pick.uid : null);
       if (pick.kind === 'wall') setSection('paint');
       if (pick.kind === 'light') setSection('light');
     },
