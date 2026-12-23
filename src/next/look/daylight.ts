@@ -79,10 +79,14 @@ export function sampleGrid(grid: DaylightGrid, p: Vector3, n: Vector3, out: numb
   }
 }
 
-export interface DaylightOptions { cell?: number; rays?: number; bounces?: number }
+export interface DaylightOptions {
+  cell?: number; rays?: number; bounces?: number;
+  /** Small lamps: position, and strength per colour at one metre. */
+  lamps?: { at: [number, number, number]; colour: [number, number, number] }[];
+}
 
 export function computeDaylight(occluders: Occluders, bounds: Bounds, sky: Sky,
-  { cell = .4, rays = 320, bounces = 4 }: DaylightOptions = {}): DaylightGrid {
+  { cell = .4, rays = 320, bounces = 4, lamps = [] }: DaylightOptions = {}): DaylightGrid {
   const size = bounds.min.map((lo, a) => Math.max(2, Math.round((bounds.max[a] - lo) / cell))) as [number, number, number];
   const probes = size[0] * size[1] * size[2];
   const { bvh, albedo } = occluders;
@@ -97,12 +101,25 @@ export function computeDaylight(occluders: Occluders, bounds: Bounds, sky: Sky,
   const face = new Int32Array(probes * rays).fill(-1);
   const hitPoint = new Float32Array(probes * rays * 3), hitNormal = new Float32Array(probes * rays * 3);
   const sunCos = new Float32Array(probes * rays);
+  const lampLight = new Float32Array(lamps.length ? probes * rays * 3 : 0);
   const valid = new Uint8Array(probes);
   const ray = new Ray(), sunRay = new Ray(new Vector3(), sky.sunDir);
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3();
   const origin = (i: number, target: Vector3) => target.set(
     ...([i % size[0], Math.floor(i / size[0]) % size[1], Math.floor(i / (size[0] * size[1]))]
       .map((v, k) => bounds.min[k] + (v + .5) / size[k] * (bounds.max[k] - bounds.min[k])) as [number, number, number]));
+
+  const lampRay = new Ray(), source = new Vector3();
+  /** Strength at a point facing the lamp, 0 in its shadow. Leaves the direction in `lampRay`. */
+  const reach = (lamp: { at: [number, number, number] }, from: Vector3) => {
+    lampRay.origin.copy(from);
+    lampRay.direction.copy(source.fromArray(lamp.at)).sub(from);
+    const far = lampRay.direction.length();
+    if (far > 5) return 0;
+    lampRay.direction.divideScalar(far);
+    const hit = bvh.raycastFirst(lampRay, DoubleSide);
+    return hit && hit.distance < far ? 0 : 1 / Math.max(.2, far * far);
+  };
 
   for (let i = 0; i < probes; i++) {
     origin(i, ray.origin);
@@ -117,6 +134,12 @@ export function computeDaylight(occluders: Occluders, bounds: Bounds, sky: Sky,
       if (n.dot(ray.direction) > 0) { n.negate(); if (hit.distance < 1.2) behind++; }
       face[at] = f;
       hit.point.toArray(hitPoint, at * 3); n.toArray(hitNormal, at * 3);
+      for (const lamp of lamps) {
+        a.copy(hit.point).addScaledVector(n, .004);
+        if (b.fromArray(lamp.at).sub(a).dot(n) <= 0) continue;
+        const strength = reach(lamp, a) * n.dot(lampRay.direction);
+        for (let ch = 0; ch < 3; ch++) lampLight[at * 3 + ch] += lamp.colour[ch] * strength;
+      }
       const cos = n.dot(sky.sunDir);
       if (cos > 0) {
         sunRay.origin.copy(hit.point).addScaledVector(n, .004);
@@ -143,7 +166,7 @@ export function computeDaylight(occluders: Occluders, bounds: Bounds, sky: Sky,
           n.fromArray(hitNormal, at * 3);
           if (bounce) sampleGrid(grid, point.fromArray(hitPoint, at * 3).addScaledVector(n, .12), n, bounced);
           for (let ch = 0; ch < 3; ch++) {
-            radiance[ch] = albedo[face[at] * 3 + ch] / Math.PI * (sun[ch] * sunCos[at] + (bounce ? bounced[ch] : 0));
+            radiance[ch] = albedo[face[at] * 3 + ch] / Math.PI * (sun[ch] * sunCos[at] + (lamps.length ? lampLight[at * 3 + ch] : 0) + (bounce ? bounced[ch] : 0));
           }
         }
         for (let ch = 0; ch < 3; ch++) {
@@ -157,6 +180,23 @@ export function computeDaylight(occluders: Occluders, bounds: Bounds, sky: Sky,
     fillInvalid(next, size, valid);
     smooth(next, size);
     grid = { bounds, size, channels: next };
+  }
+  if (lamps.length) {
+    // What each lamp sends straight to a probe. Its bounces are already in.
+    const direct = make();
+    for (let i = 0; i < probes; i++) {
+      if (!valid[i]) continue;
+      for (const lamp of lamps) {
+        const strength = reach(lamp, origin(i, point)), d = lampRay.direction;
+        for (let ch = 0; ch < 3 && strength; ch++) {
+          const e = lamp.colour[ch] * strength, t = direct[ch], o = i * 4;
+          t[o] += e / 4; t[o + 1] += e / 2 * d.x; t[o + 2] += e / 2 * d.y; t[o + 3] += e / 2 * d.z;
+        }
+      }
+    }
+    fillInvalid(direct, size, valid);
+    smooth(direct, size);
+    direct.forEach((t, ch) => t.forEach((v, i) => { grid.channels[ch][i] += v; }));
   }
   return grid;
 }

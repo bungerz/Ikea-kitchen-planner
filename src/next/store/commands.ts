@@ -59,12 +59,15 @@ export function setLayout(next: Layout, what: Label): Command {
   };
 }
 
+/** Shops write « fauteuil Berti »; a list reads better with a capital. */
+export const capital = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+
 /** The name shown for any furniture uid, old catalogue or new piece. */
 export function nameOf(state: AppState, uid: string, fr: boolean): string {
   const item = state.design.items.find(i => i.uid === uid);
   if (item) return furnitureLine(item, fr).name;
   const placed = state.design.placed.find(p => p.uid === uid);
-  return (placed && state.project.pieces[placed.pieceId]?.name) || (fr ? 'Meuble' : 'Furniture');
+  return capital((placed && state.project.pieces[placed.pieceId]?.name) || (fr ? 'Meuble' : 'Furniture'));
 }
 
 export const LAMPS: Record<string, [string, string]> = {
@@ -141,7 +144,20 @@ export function takePlaceOf(state: AppState, uid: string, oldUid: string): Comma
 }
 
 export function updatePiece(piece: FurniturePiece): Command {
-  return { label: label(piece.name + ' : corrigé', piece.name + ': corrected'), apply: s => withPiece(s, piece) };
+  return { label: label(piece.name + ' : corrigé', piece.name + ': corrected'), library: true, apply: s => withPiece(s, piece) };
+}
+
+/** Take a piece out of the library, and out of this plan. Saved versions keep theirs. */
+export function deletePiece(piece: FurniturePiece): Command {
+  return {
+    label: label(piece.name + ' : supprimé', piece.name + ': deleted'), library: true,
+    apply(s) {
+      if (!Object.hasOwn(s.project.pieces, piece.id)) return s;
+      const { [piece.id]: _, ...pieces } = s.project.pieces, next = { ...s, project: { ...s.project, pieces } };
+      const placed = s.design.placed.filter(p => p.pieceId !== piece.id);
+      return placed.length === s.design.placed.length ? next : design(next, { placed });
+    }
+  };
 }
 
 export function setPaint(room: string, paint: Paint): Command {

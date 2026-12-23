@@ -1,5 +1,6 @@
 import { computeApartmentBudget, purchaseRoomName } from '../../core/budget.js';
 import { purchaseLine, safeProductUrl, validPrice } from '../../core/shopping.js';
+import { capital } from './commands.ts';
 import { replacedPoints } from './place.ts';
 import type { AppState, Purchase, Status } from './types.ts';
 
@@ -13,6 +14,7 @@ export type Row = {
   status: Status; estimate: boolean; url: string; ownUrl: string;
   /** False for something ordered or bought that the current design no longer holds. */
   inDesign: boolean;
+  /** Everything known about it, for the exports. */ full: any;
 };
 
 export type ShoppingList = {
@@ -41,7 +43,9 @@ function baseLines(state: AppState): any[] {
     const piece = project.pieces[id];
     const price = piece.price !== null && validPrice(piece.price) ? piece.price : null;
     own.push({
-      id: 'piece:' + id, variant: '', name: piece.name, product: piece.brand ?? '',
+      id: 'piece:' + id, variant: '', name: capital(piece.name), product: '', brand: piece.brand ?? '',
+      // Width, depth and height, like every other line.
+      dimensions: [0, 2, 1].map(i => Math.round(piece.blueprint.size[i] * 1000) / 10).join(' × '),
       room: [...new Set(rooms)].map(r => purchaseRoomName(r, fr)).join(' + '),
       category: piece.blueprint.mount === 'ceiling' ? 'Lighting' : 'Furniture',
       qty: rooms.length, unitPriceEur: price, priceType: 'entered', url: piece.url, roomIds: rooms
@@ -60,14 +64,16 @@ export function shoppingList(state: AppState): ShoppingList {
     used.add(key);
     const saved: Purchase = purchases[key] ?? {};
     const { variant: _, snapshot: __, ...edit } = saved;
-    const link = safeProductUrl(line.url);
+    // The original catalogue only carries search links, which purchaseLine makes again.
+    const link = line.id.startsWith('piece:') ? safeProductUrl(line.url) : '';
     const row = purchaseLine({ ...line, url: undefined }, { [line.id]: edit }) as any;
     const price: number | null = row.unitPriceEur;
     return {
-      key, name: row.name, product: row.product ?? '', room: row.room ?? '', category: line.category,
+      key, name: row.name, product: row.product || (line.id.startsWith('piece:') ? row.brand : ''), room: row.room ?? '', category: line.category,
       qty: row.qty, unitPriceEur: price, totalEur: row.totalEur, status: row.status,
       estimate: row.priceType === 'estimate' || row.priceType === 'custom',
-      ownUrl: row.enteredUrl || link, url: row.enteredUrl || link || row.url, inDesign: true
+      ownUrl: row.enteredUrl || link, url: row.enteredUrl || link || row.url, inDesign: true,
+      full: { ...row, enteredUrl: row.enteredUrl || link, url: row.enteredUrl || link || row.url }
     };
   });
 
@@ -78,7 +84,7 @@ export function shoppingList(state: AppState): ShoppingList {
     const url = safeProductUrl(p.url);
     return [{ key, name, product: '', room, category: category as Category, qty, unitPriceEur: price,
       totalEur: price === null ? null : cents(price) * qty / 100, status: p.status, estimate: false,
-      url, ownUrl: url, inDesign: false }];
+      url, ownUrl: url, inDesign: false, full: null }];
   });
 
   let total = 0, unpriced = 0, committed = 0;

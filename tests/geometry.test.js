@@ -177,7 +177,7 @@ test('grout UVs follow physical 60×60 and 40×25 cm tiles across slabs and apro
     close(span(x) / (span(u) * m.material.map.repeat.x), floor ? 0.60 : 0.40);
     close(span(y) / (span(v) * m.material.map.repeat.y), floor ? 0.60 : 0.25);
   });
-  assert.equal(count, 6);
+  assert.equal(count, 7);
 });
 
 test('Android manual sRGB mip pyramid averages in linear light and keeps linear alpha', () => {

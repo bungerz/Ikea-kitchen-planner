@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createStore } from '../src/next/store/store.ts';
 import { SEED_PIECES, defaultState } from '../src/next/store/seed.ts';
 import {
-  moveThing, placePiece, removeThing, openVersion, setBudget, setKitchen, setPaint, setPrefs, setPurchase, takePlaceOf,
+  deletePiece, moveThing, placePiece, removeThing, openVersion, setBudget, setKitchen, setPaint, setPrefs, setPurchase, takePlaceOf,
   updatePiece
 } from '../src/next/store/commands.ts';
 import { shoppingList, snapshotOf } from '../src/next/store/shopping.ts';
@@ -168,4 +168,40 @@ test('a new piece is offered the place of one of the same kind, and takes it in 
   store.undo();
   assert.deepEqual(store.getState().design, before);
   assert.equal(store.dispatch(takePlaceOf(store.getState(), 'p1', 'missing')), false);
+});
+
+test('a corrected or deleted piece can be undone, without losing pieces added since', () => {
+  const store = createStore(defaultState());
+  const mine = { ...sofa, id: 'mine', name: 'fauteuil Berti' }, other = { ...sofa, id: 'other' };
+  place(store, mine, 'sejour', 'u1');
+  assert.equal(store.dispatch(updatePiece({ ...mine, price: 5 })), true);
+  place(store, other, 'sejour', 'u2');
+  store.undo();
+  store.undo();
+  assert.equal(store.getState().project.pieces.mine.price, sofa.price);
+  assert.ok(store.getState().project.pieces.other, 'undoing the correction keeps the later piece');
+  store.redo();
+  assert.equal(store.getState().project.pieces.mine.price, 5);
+
+  store.dispatch(deletePiece(store.getState().project.pieces.mine));
+  assert.ok(!('mine' in store.getState().project.pieces));
+  assert.equal(store.getState().design.placed.length, 0);
+  store.undo();
+  assert.equal(store.getState().project.pieces.mine.price, 5);
+  assert.equal(store.getState().design.placed[0].uid, 'u1');
+  assert.equal(shoppingList(store.getState()).rows.find(r => r.key.startsWith('piece:mine')).name, 'Fauteuil Berti');
+});
+
+test('the exports hold the same lines and total as the screen', async () => {
+  const { exportRows, exportBudgetCsv } = await import('../src/core/shopping.js');
+  const store = createStore(defaultState());
+  place(store, { ...sofa, id: 'mine', name: 'fauteuil Berti', price: 679.5, brand: 'Marque', url: 'https://example.com/berti' }, 'sejour');
+  const list = shoppingList(store.getState()), lines = list.rows.map(r => r.full), rows = exportRows(lines, 'fr');
+  assert.equal(rows.length, list.rows.length + 2);
+  assert.equal(rows.at(-1)[9], list.totalEur);
+  const mine = rows.find(r => r[1] === 'Fauteuil Berti');
+  assert.deepEqual([mine[2], mine[8], mine[10]], ['Marque', 679.5, 'https://example.com/berti']);
+  assert.match(mine[5], /^\d+(\.\d)? × \d+(\.\d)? × \d+(\.\d)?$/);
+  assert.match(exportBudgetCsv({ lines }, 'fr', ';'), /;679,5;679,5;https:/);
+  assert.ok(rows.slice(1, -1).filter(r => r !== mine).every(r => !r[12].includes('Lien saisi')), 'search links are not product links');
 });

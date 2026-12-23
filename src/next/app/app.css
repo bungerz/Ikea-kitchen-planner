@@ -62,7 +62,7 @@ body { background: var(--surface); color: var(--ink); font: 15px/1.45 system-ui,
 .where { position: absolute; top: 10px; left: 10px; box-shadow: var(--shadow); font-weight: 600; }
 .status { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); padding: 6px 12px; border-radius: 10px; background: var(--card); box-shadow: var(--shadow); font-size: 13px; }
 .status:empty { display: none; }
-.messages { position: absolute; top: 62px; left: 10px; right: 10px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.messages { position: absolute; bottom: 52px; left: 10px; right: 10px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .messages p { display: flex; align-items: center; gap: 10px; max-width: 460px; padding: 4px 4px 4px 14px; border-radius: 14px; box-shadow: var(--shadow); pointer-events: auto; font-size: 14px; }
 .messages span { padding: 8px 10px 8px 0; min-width: 0; }
 .toast { background: var(--ink); color: var(--surface); }
@@ -226,3 +226,18 @@ dialog::backdrop { background: #14100a99; }
 .field > span, .field > small { color: var(--muted); font-size: 13px; }
 .field button[aria-pressed="true"] { border-color: var(--accent); background: var(--tint); color: var(--ink); }
 .parts li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+
+.printout { display: none; }
+@media print {
+  body:has(.printout) { height: auto; overflow: visible; background: #fff; color: #000; }
+  html:has(.printout) { height: auto; overflow: visible; }
+  body:has(.printout) #app { display: none; }
+  .printout { display: block; font: 11pt/1.4 system-ui, sans-serif; }
+  .printout h1 { margin: 0; font: 600 18pt var(--serif); }
+  .printout table { width: 100%; border-collapse: collapse; }
+  .printout :is(th, td) { padding: 5px 8px 5px 0; border-bottom: 1px solid #ccc; text-align: left; vertical-align: top; }
+  .printout tbody th { padding-top: 14px; font-size: 12pt; }
+  .printout :is(td, thead th, .sum th):last-child { padding-right: 0; text-align: right; white-space: nowrap; }
+  .printout small { display: block; color: #555; }
+  .printout tr { break-inside: avoid; }
+}

@@ -55,3 +55,19 @@ test('directional light never evaluates below zero', () => {
   for (const x of [-1, 0, 1]) assert.ok(evaluate(1, 2, 0, 0, { x, y: 0, z: 0 }) >= 0);
   assert.equal(evaluate(0, 0, 0, 0, { x: 1, y: 0, z: 0 }), 0);
 });
+
+test('a ceiling lamp lights a closed room, brighter below it than behind a screen', () => {
+  const bounds = { min: [0, 0, 0], max: [3, 2.5, 3] };
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(3, 2.5, 3), new THREE.MeshStandardMaterial({ color: '#ddd', side: THREE.DoubleSide }));
+  shell.position.set(1.5, 1.25, 1.5);
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(.05, 2.5, 2), new THREE.MeshStandardMaterial({ color: '#ddd' }));
+  screen.position.set(1.8, 1.25, 1);
+  const sky = { zenith: new THREE.Color(0, 0, 0), horizon: new THREE.Color(0, 0, 0), ground: new THREE.Color(0, 0, 0), sun: new THREE.Color(0, 0, 0), sunDir: new THREE.Vector3(0, 1, 0) };
+  const grid = computeDaylight(collectOccluders([shell, screen], bounds), bounds, sky,
+    { cell: .3, rays: 128, lamps: [{ at: [.8, 2.3, .8], colour: [2, 1.8, 1.6] }] });
+  const up = new THREE.Vector3(0, 1, 0), at = (x, z) => { const out = []; sampleGrid(grid, new THREE.Vector3(x, .2, z), up, out); return out; };
+  const [near, hidden] = [at(.8, .8), at(2.6, .5)];
+  assert.ok(near[0] > .4 && near[0] < 4, near.join());
+  assert.ok(hidden[0] > .02 && hidden[0] < near[0] * .6, hidden.join());
+  assert.ok(near[0] > near[2], 'the lamp is warm');
+});

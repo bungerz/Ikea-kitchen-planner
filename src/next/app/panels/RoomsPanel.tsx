@@ -4,7 +4,8 @@ import { LIGHT_FIXTURES } from '../../../catalogs/furniture.js';
 import { ROOM_WALL_SPECS } from '../../../core/floorplan.js';
 import { furnitureLine } from '../../../core/budget.js';
 import type { FurniturePiece } from '../../contracts';
-import { LAMPS, nameOf, setFixture, setPaint } from '../../store/commands';
+import { SEED_PIECES } from '../../store/seed';
+import { LAMPS, capital, nameOf, setFixture, setPaint } from '../../store/commands';
 import { sameKind, type Problem } from '../../store/place';
 import type { Command } from '../../store/store';
 import type { AppState } from '../../store/types';
@@ -24,6 +25,8 @@ export type RoomActions = {
   /** Move a placed piece to where another thing stands, and remove that thing. */
   swap(uid: string, oldUid: string): void;
   create(correct?: FurniturePiece): void;
+  /** Delete from the library. */
+  erase(piece: FurniturePiece): void;
 };
 
 export function RoomsPanel({ state, room, selected, problem, section, setSection, actions }: {
@@ -72,7 +75,7 @@ export function RoomsPanel({ state, room, selected, problem, section, setSection
               <li key={piece.id}>
                 {piece.photo && <img src={piece.photo} alt="" />}
                 <span>
-                  <b>{piece.name}</b>
+                  <b>{capital(piece.name)}</b>
                   <small>{sizeText(piece.blueprint.size)} · <Price value={piece.price} /></small>
                 </span>
                 <span className="row">
@@ -83,6 +86,8 @@ export function RoomsPanel({ state, room, selected, problem, section, setSection
                     aria-label={tr('Placer ', 'Place ') + piece.name}>{old ? tr('Placer à côté', 'Add beside') : tr('Placer', 'Place')}</button>
                   <button onClick={() => actions.create(piece)}
                     aria-label={tr('Modifier ', 'Edit ') + piece.name}>{tr('Modifier', 'Edit')}</button>
+                  {!SEED_PIECES[piece.id] && <button className="danger" onClick={() => actions.erase(piece)}
+                    aria-label={tr('Supprimer ', 'Delete ') + piece.name}>{tr('Supprimer', 'Delete')}</button>}
                 </span>
               </li>
             );
@@ -169,7 +174,7 @@ function Selected({ state, uid, problem, actions }: {
           if (next) actions.place(next, uid);
         }}>
           <option value="">{tr('Remplacer par…', 'Replace with…')}</option>
-          {swaps.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {swaps.map(p => <option key={p.id} value={p.id}>{capital(p.name)}</option>)}
         </select>
       )}
     </section>

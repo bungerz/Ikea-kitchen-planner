@@ -9,9 +9,10 @@ import type { DaylightJob } from '../../look/daylight.worker';
 import { collectTriangles } from '../../look/occluders';
 import { RoomLight } from '../../look/roomLight';
 import {
-  KITCHEN_PROBE, NEARBY, PROBE, ROOM, aimSun, captureRoom, exposureFor, holdExterior, meanLight, newCapture,
+  KITCHEN_PROBE, NEARBY, aimSun, captureRoom, exposureFor, holdExterior, meanLight, newCapture,
   outsideLight, roomSky
 } from '../../look/room';
+import { AROUND, ZONES, type ZoneId } from '../../look/zones';
 import type { Prefs } from '../../store/types';
 import type { Flat } from './flat';
 
@@ -28,6 +29,11 @@ export class Lighting {
   private sunData: any;
   private key = '';
   private grid: DaylightGrid | null = null;
+  /** The room being lit. The others get its mean light until the camera goes there. */
+  private zone: ZoneId = 'living';
+  private asked: ZoneId = 'living';
+  /** Finished calculations that still match the flat and the sun. */
+  private done = new Map<ZoneId, DaylightGrid>();
   private roomLight = new RoomLight();
   private worker: Worker | null = null;
   private idle = true;
@@ -65,6 +71,17 @@ export class Lighting {
     this.schedule(this.grid ? 300 : 30);
   }
 
+  setZone(zone: ZoneId) {
+    if (zone === this.zone) return;
+    this.zone = zone;
+    if (this.evening) return;
+    const ready = this.done.get(zone);
+    if (!ready) return this.start(30);
+    // Leave a calculation for another room unfinished.
+    this.stop();
+    this.receive(ready);
+  }
+
   private show(mode: LightMode) {
     this.mode = mode;
     const lit = mode === 'daylight';
@@ -95,7 +112,7 @@ export class Lighting {
   }
 
   private holdOutside() {
-    const dim = this.mode !== 'daylight' ? 1 : this.outside ? .11 : .3;
+    const dim = this.mode !== 'daylight' ? 1 : this.outside ? .11 : this.zone === 'loggia' ? .8 : .3;
     holdExterior(this.flat.exterior.group, this.skyMap, dim);
   }
 
@@ -121,9 +138,18 @@ export class Lighting {
 
   /** Recalculate soon, dropping a calculation that is now out of date. */
   schedule(delay = 700) {
-    if (this.broken) return;
+    this.done.clear();
+    this.start(delay);
+  }
+
+  private stop() {
     clearTimeout(this.timer);
     if (!this.idle) { this.worker?.terminate(); this.worker = null; this.idle = true; }
+  }
+
+  private start(delay: number) {
+    if (this.broken) return;
+    this.stop();
     this.working = !this.evening;
     this.options.status();
     if (this.evening) return;
@@ -132,18 +158,21 @@ export class Lighting {
 
   private compute() {
     // Wait for models still downloading, so they are counted once.
-    if (this.flat.busy) return this.schedule(300);
+    if (this.flat.busy) return this.start(300);
     const { apartmentShell: shell, kitchenBuilder, movableGroup } = this.flat.parts;
     const ceiling = shell.ceilingGroup.visible, upper = this.flat.exterior.upperFloorsGroup.visible;
     shell.ceilingGroup.visible = this.flat.exterior.upperFloorsGroup.visible = true;
     const triangles = collectTriangles(
-      [shell.root, shell.ceilingGroup, kitchenBuilder.root, movableGroup, this.flat.slab, this.flat.exterior.group], NEARBY);
+      [shell.root, shell.ceilingGroup, kitchenBuilder.root, movableGroup, this.flat.slab, this.flat.exterior.group],
+      this.zone === 'living' ? NEARBY : AROUND);
     shell.ceilingGroup.visible = ceiling;
     this.flat.exterior.upperFloorsGroup.visible = upper;
 
     const sky = roomSky(this.sunData);
+    const { bounds, cell, lamps } = ZONES[this.zone];
+    this.asked = this.zone;
     const job: DaylightJob = {
-      ...triangles, bounds: ROOM,
+      ...triangles, bounds, cell, lamps,
       sky: {
         zenith: sky.zenith.toArray(), horizon: sky.horizon.toArray(), ground: sky.ground.toArray(),
         sunDir: sky.sunDir.toArray(), sun: sky.sun.toArray()
@@ -151,7 +180,7 @@ export class Lighting {
     };
     if (!this.worker) {
       this.worker = new Worker(new URL('../../look/daylight.worker.ts', import.meta.url), { type: 'module' });
-      this.worker.onmessage = ({ data }: MessageEvent<DaylightGrid>) => this.receive(data);
+      this.worker.onmessage = ({ data }: MessageEvent<DaylightGrid>) => this.receive(data, true);
       this.worker.onerror = event => {
         console.warn('Daylight calculation failed', event.message);
         this.broken = true;
@@ -163,12 +192,13 @@ export class Lighting {
     this.worker.postMessage(job, [job.positions.buffer, job.albedo.buffer]);
   }
 
-  private receive(grid: DaylightGrid) {
+  private receive(grid: DaylightGrid, fresh = false) {
+    if (fresh) this.done.set(this.asked, grid);
     this.idle = true;
     this.working = false;
     const first = !this.grid;
     this.grid = grid;
-    this.roomLight.setGrid(grid, PROBE, outsideLight(roomSky(this.sunData)));
+    this.roomLight.setGrid(grid, this.probe, outsideLight(roomSky(this.sunData)));
     const [r, g, b] = meanLight(grid);
     this.roomLight.uniforms.dayElsewhere.value.setRGB(r, g, b);
     this.renderer.toneMappingExposure = exposureFor(grid);
@@ -188,6 +218,8 @@ export class Lighting {
     this.options.status();
   }
 
+  private get probe() { return new Vector3(...ZONES[this.zone].probe); }
+
   private capture(passes: number) {
     const { apartmentShell: shell } = this.flat.parts;
     const hidden = [...this.options.helpers].filter(h => h.visible);
@@ -197,14 +229,17 @@ export class Lighting {
     let room = this.captures[0];
     if (room) this.scene.environment = room.texture;
     for (let i = 0; i < passes; i++) {
-      const next = captureRoom(this.pmrem, this.scene, PROBE);
+      const next = captureRoom(this.pmrem, this.scene, this.probe);
       this.scene.environment = next.texture;
       room?.dispose();
       room = next;
     }
-    const kitchen = captureRoom(this.pmrem, this.scene, KITCHEN_PROBE);
-    this.kitchenReflections(kitchen.texture);
-    this.captures[1]?.dispose();
+    let kitchen = this.captures[1];
+    if (!kitchen || this.zone === 'living') {
+      kitchen = captureRoom(this.pmrem, this.scene, KITCHEN_PROBE);
+      this.kitchenReflections(kitchen.texture);
+      this.captures[1]?.dispose();
+    }
     this.captures = [room, kitchen];
     shell.ceilingGroup.visible = ceiling;
     this.flat.exterior.upperFloorsGroup.visible = upper;

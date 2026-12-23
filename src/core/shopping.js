@@ -164,12 +164,14 @@ export function exportRows(lines, locale = 'en') {
   return [headers, ...rows, footer];
 }
 
-function csvCell(value) {
+function csvCell(value, separator) {
   let text = String(value ?? '');
+  if (typeof value === 'number' && separator === ';') text = text.replace('.', ',');
   if (typeof value === 'string' && /^[\s\uFEFF]*[=+@-]/.test(text)) text = "'" + text;
-  return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
+  return new RegExp(`["\\r\\n${separator}]`).test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
 }
 
-export function exportBudgetCsv(budget, locale = 'en') {
-  return exportRows(budget.lines, locale).map(row => row.map(csvCell).join(',')).join('\r\n');
+/** French spreadsheets read semicolons and decimal commas. */
+export function exportBudgetCsv(budget, locale = 'en', separator = ',') {
+  return exportRows(budget.lines, locale).map(row => row.map(v => csvCell(v, separator)).join(separator)).join('\r\n');
 }

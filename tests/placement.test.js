@@ -35,7 +35,7 @@ test('the 123 cm hall retains a continuous 80 cm route, with no row wrapping or 
   // A barrier across the hall isolates its western landing. Its own near
   // face is still accessible from the entrance, so checking only that face
   // (or wrapping from the rightmost grid column to the left) would miss this.
-  const barrier = d => ({ room: 'entree', w: .5, x: 6.60, z: 6.71 - d / 2, d });
+  const barrier = d => ({ room: 'entree', w: .5, x: 9.55, z: 6.71 - d / 2, d });
   for (const d of [.42, .43]) {
     const report = inspect(barrier(d));
     assert.equal(report.ok, true);
@@ -84,7 +84,7 @@ test('accessories count toward physical clearance, preserving the product dimens
 test('fixed kitchen, entrance cutout, radiators, duct and bathroom fittings block placements', () => {
   for (const [room, x, z] of [
     ['sejour', 3, 4.7], ['entree', 7.35, 4.9], ['entree', 9.54, 4.86],
-    ['ch3', 1.78, 2.9], ['ch2', 8.12, 8.98], ['ch1', 8.42, 8.98],
+    ['ch3', 1.78, 2.9], ['sejour', .4, 5.6], ['entree', 6.6, 6.5], ['ch2', 8.12, 8.98], ['ch1', 8.42, 8.98],
     ['sdb', 5.92, 5.1], ['sdb', 6.5, 3.45], ['wc', 9.04, 4.68]
   ]) assert.deepEqual(inspect({ room, x, z }), blocked('collision'), room);
 });
@@ -126,7 +126,8 @@ test('only low objects fit under a window and a blocked default Séjour is repor
   assert.equal(emptyRoom.ok, true);
   assert.equal(emptyRoom.gapsCm.west, 2);
   assert.equal(emptyRoom.item.w, 1.6);
-  assert.deepEqual(proposePlacement(item, createDefaultMovableItems()), blocked('walkway'));
+  // The west radiator takes the only other spot under a window.
+  assert.deepEqual(proposePlacement(item, createDefaultMovableItems()), blocked('collision'));
 });
 
 test('new anchors on edits take precedence over a previously feasible saved position', () => {

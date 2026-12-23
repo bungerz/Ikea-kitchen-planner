@@ -1,6 +1,8 @@
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { safeProductUrl } from '../../../core/shopping.js';
 import { setBudget, setPurchase } from '../../store/commands';
-import { shoppingList, snapshotOf, type Category, type Row } from '../../store/shopping';
+import { shoppingList, snapshotOf, type Category, type Row, type ShoppingList } from '../../store/shopping';
 import type { Command } from '../../store/store';
 import type { AppState, Purchase, Status } from '../../store/types';
 import { useLang } from '../i18n';
@@ -14,6 +16,77 @@ const amount = (text: string) => {
   const value = Number(text.replace(/\s/g, '').replace(',', '.'));
   return text.trim() === '' || !Number.isFinite(value) || value < 0 ? null : value;
 };
+
+function download(data: BlobPart, type: string, extension: string) {
+  const link = document.createElement('a'), url = URL.createObjectURL(new Blob([data], { type }));
+  link.href = url;
+  link.download = `cassiopee-achats-${new Date().toISOString().slice(0, 10)}.${extension}`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function Exports({ list }: { list: ShoppingList }) {
+  const { lang, tr } = useLang();
+  const [failed, setFailed] = useState(false);
+  const run = async (kind: 'xlsx' | 'csv') => {
+    setFailed(false);
+    const budget = { lines: list.rows.map(r => r.full) };
+    try {
+      if (kind === 'csv') {
+        const { exportBudgetCsv } = await import('../../../core/shopping.js');
+        // The mark at the start lets Excel read the accents.
+        return download('\uFEFF' + exportBudgetCsv(budget, lang, lang === 'fr' ? ';' : ','), 'text/csv;charset=utf-8', 'csv');
+      }
+      const { exportBudgetXlsx } = await import('../../../core/shoppingWorkbook.js');
+      download(exportBudgetXlsx(budget, lang) as BlobPart, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
+    } catch (error) {
+      console.warn('Export failed', error);
+      setFailed(true);
+    }
+  };
+  return (
+    <section className="group">
+      <h3>{tr('Emporter la liste', 'Take the list with you')}</h3>
+      <div className="row">
+        <button onClick={() => run('xlsx')}>Excel</button>
+        <button onClick={() => run('csv')}>CSV</button>
+        <button onClick={() => window.print()}>{tr('Imprimer', 'Print')}</button>
+      </div>
+      {failed && <p className="warning" role="alert">{tr('L’export a échoué. Vérifiez la connexion et réessayez.', 'The export failed. Check the connection and try again.')}</p>}
+    </section>
+  );
+}
+
+/** The list on paper. It replaces the whole page when printing. */
+function Printout({ list }: { list: ShoppingList }) {
+  const { lang, tr, money } = useLang();
+  const status = { 'to-buy': tr('À acheter', 'To buy'), ordered: tr('Commandé', 'Ordered'), bought: tr('Acheté', 'Bought') };
+  return createPortal(
+    <section className="printout">
+      <h1>{tr('Cassiopée : liste d’achats', 'Cassiopée: shopping list')}</h1>
+      <p>{new Date().toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { dateStyle: 'long' })}</p>
+      <table>
+        <thead><tr>
+          <th>{tr('Article', 'Item')}</th><th>{tr('Pièce', 'Room')}</th><th>{tr('Qté', 'Qty')}</th>
+          <th>{tr('Où en est', 'Progress')}</th><th>{tr('Prix', 'Price')}</th>
+        </tr></thead>
+        {CATEGORIES.map(([id, fr, en]) => {
+          const rows = list.rows.filter(r => r.category === id);
+          return rows.length > 0 && <tbody key={id}>
+            <tr><th colSpan={5}>{tr(fr, en)}</th></tr>
+            {rows.map(r => <tr key={r.key}>
+              <td>{r.name}{r.full.dimensions && <small>{r.full.dimensions} cm</small>}</td><td>{r.room}</td><td>{r.qty}</td><td>{status[r.status]}</td>
+              <td>{r.totalEur === null ? tr('à compléter', 'to be filled in') : (r.estimate ? '≈ ' : '') + money(r.totalEur)}</td>
+            </tr>)}
+          </tbody>;
+        })}
+        {/* Not a table footer: browsers print those again on every page. */}
+        <tbody className="sum"><tr><th colSpan={4}>{tr('Total estimé', 'Estimated total')}</th><th>{money(list.totalEur)}</th></tr></tbody>
+      </table>
+      {list.unpriced > 0 && <p>{tr(`Sans compter ${list.unpriced} prix à compléter. `, `Not counting ${list.unpriced} prices to be filled in. `)}</p>}
+      <p>{tr('≈ : estimation.', '≈: estimate.')}</p>
+    </section>, document.body);
+}
 
 export function ShoppingPanel({ state, act }: { state: AppState; act(command: Command): void }) {
   const { tr, money } = useLang();
@@ -57,6 +130,8 @@ export function ShoppingPanel({ state, act }: { state: AppState; act(command: Co
           <ul>{list.elsewhere.map(row => <Line key={row.key} row={row} act={act} />)}</ul>
         </section>
       )}
+      <Exports list={list} />
+      <Printout list={list} />
     </>
   );
 }

@@ -6,7 +6,7 @@ import { buildLightFixtures } from '../../../builders/furniture3d.js';
 import { disposeObject3D } from '../../../core/dispose.js';
 import { buildCassiopeeEnvironment } from '../../../environment/cassiopeeBuilding.js';
 import { buildScene } from '../../../scene/buildScene.js';
-import { dressFixedRoom, layTiles, pleatedCurtains, shadowFlags, upperSlab, woodClaustra, type Surfaces } from '../../look/room';
+import { dressFixedRoom, layBoards, layTiles, pleatedCurtains, shadowFlags, upperSlab, woodClaustra, type Surfaces } from '../../look/room';
 import { CEILING_Y, replacedPoints } from '../../store/place';
 import type { AppState, Item } from '../../store/types';
 import type { FurniturePiece, PlacedPiece } from '../../contracts';
@@ -35,7 +35,8 @@ export class Flat {
     shell.studioGroundPlane.visible = false;
     if (overlays?.group) overlays.group.visible = false;
     layTiles(shell.root, surfaces.tile);
-    dressFixedRoom(shell.root);
+    layBoards(shell.root, surfaces.oak);
+    dressFixedRoom(shell.root, surfaces.oak);
     this.curtains = pleatedCurtains(shell.curtainGroup);
     this.slab = upperSlab();
     Object.assign(this.slab.material as MeshStandardMaterial, { colorWrite: false, depthWrite: false });

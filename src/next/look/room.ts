@@ -1,6 +1,6 @@
 /* The new look of the séjour and kitchen, shared by the test page and the planner. */
 import {
-  BoxGeometry, Color, DoubleSide, Group, Material, Mesh, MeshStandardMaterial, PlaneGeometry, PMREMGenerator,
+  BoxGeometry, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Material, Mesh, MeshStandardMaterial, PlaneGeometry, PMREMGenerator,
   Scene, Vector3
 } from 'three';
 import type { DirectionalLight, Object3D, Texture, WebGLRenderer, WebGLRenderTarget } from 'three';
@@ -9,12 +9,13 @@ import { IKEA_SOFAS } from '../../catalogs/furniture.js';
 import type { Bounds, DaylightGrid, Sky } from './daylight';
 import { projectUV, resurface, scanned } from './surfaces';
 import { buildSofa } from './sofa';
+import { ZONES } from './zones';
 
 // Séjour and kitchen, wall face to wall face.
-export const ROOM: Bounds = { min: [.26, 0, 3.12], max: [5.49, 2.5, 8.56] };
+export const ROOM: Bounds = ZONES.living.bounds;
 export const NEARBY: Bounds = { min: [-3, -1, 0], max: [8, 5.5, 13] };
 /** Where reflections are captured. The slats hide the kitchen from the living room, so it has its own. */
-export const PROBE = new Vector3(2.9, 1.45, 5.9);
+export const PROBE = new Vector3(...ZONES.living.probe);
 export const KITCHEN_PROBE = new Vector3(3.7, 1.35, 4.3);
 
 export async function roomSurfaces() {
@@ -37,6 +38,48 @@ export function layTiles(apartmentRoot: Object3D, tile: MeshStandardMaterial) {
   apartmentRoot.traverse(o => {
     if (o.name === 'floor-4880309') projectWorld(o as Mesh, tile);
   });
+}
+
+/** Oak boards of the bedrooms: each one takes its own piece of the scanned wood. */
+export function layBoards(apartmentRoot: Object3D, oak: MeshStandardMaterial) {
+  const boards = oak.clone(), joint = new MeshStandardMaterial({ color: '#6b5236', roughness: 1 });
+  boards.color.setRGB(1.5, 1.82, 2.7);
+  boards.vertexColors = true;
+  boards.roughness = .8;
+  const floors: Mesh[] = [];
+  apartmentRoot.traverse(o => { if (o.name === 'floor-EL2970') floors.push(o as Mesh); });
+  const [width, length, gap] = [.192, 1.286, .0012], random = (n: number) => { const s = Math.sin(n * 91.7) * 43758.5; return s - Math.floor(s); };
+  for (const floor of floors) {
+    const { width: w, depth: d } = (floor.geometry as BoxGeometry).parameters;
+    // Boards run towards the window.
+    const alongX = w > d, long = alongX ? w : d, wide = alongX ? d : w;
+    const position: number[] = [], uv: number[] = [], color: number[] = [], normal: number[] = [];
+    for (let row = 0, seed = 1; row * width < wide; row++) {
+      for (let start = -random(row + 7) * length; start < long; start += length, seed++) {
+        const a0 = Math.max(0, start) + gap / 2, a1 = Math.min(long, start + length) - gap / 2;
+        const b0 = row * width + gap / 2, b1 = Math.min(wide, (row + 1) * width) - gap / 2;
+        if (a1 - a0 < .01 || b1 - b0 < .005) continue;
+        const u = random(seed), v = random(seed + 500), tone = .90 + .16 * random(seed + 900);
+        const corner = (a: number, b: number) => {
+          position.push(...(alongX ? [a - w / 2, .0004, b - d / 2] : [b - w / 2, .0004, a - d / 2]));
+          uv.push(u + (b - b0) / oak.userData.metres, v + (a - a0) / oak.userData.metres);
+          color.push(tone, tone, tone);
+          normal.push(0, 1, 0);
+        };
+        const quad = [[a0, b0], [a0, b1], [a1, b1], [a0, b0], [a1, b1], [a1, b0]];
+        for (const [a, b] of alongX ? quad : quad.reverse()) corner(a, b);
+      }
+    }
+    const geo = new BufferGeometry();
+    for (const [name, list, n] of [['position', position, 3], ['normal', normal, 3], ['uv', uv, 2], ['color', color, 3]] as const) {
+      geo.setAttribute(name, new Float32BufferAttribute(list, n));
+    }
+    const top = new Mesh(geo, boards);
+    top.position.set(floor.position.x, floor.position.y + .07, floor.position.z);
+    top.name = 'boards';
+    floor.material = joint;
+    floor.parent!.add(top);
+  }
 }
 
 function projectWorld(mesh: Mesh, material: MeshStandardMaterial) {
@@ -80,7 +123,9 @@ export function woodClaustra(claustraGroup: Object3D, wood: MeshStandardMaterial
 }
 
 /** Changes to the fixed room that only need doing once. */
-export function dressFixedRoom(apartmentRoot: Object3D) {
+export function dressFixedRoom(apartmentRoot: Object3D, oak: MeshStandardMaterial) {
+  resurface(apartmentRoot, mesh => mesh.name === 'wc-cabinet' || mesh.parent?.name === 'architectural-baseboards'
+    && !!(mesh.material as MeshStandardMaterial).map ? oak : undefined, () => true);
   apartmentRoot.traverse(o => {
     // The framed picture was placed on what is now the splashback.
     const mesh = o as Mesh;

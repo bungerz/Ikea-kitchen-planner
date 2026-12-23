@@ -14,7 +14,8 @@ const box = (minX, maxX, minZ, maxZ) => ({ minX, maxX, minZ, maxZ });
 // The entrance bounds include the corridor around the bathroom and WC.
 const hallInset = box(5.49,9.88,3.12,5.48);
 const fixtures = {
-  entree: [hallInset],
+  sejour: [box(.26,.40,5.27,6.07)],
+  entree: [hallInset, box(6.13,7.19,6.57,6.71)],
   sdb: [box(5.56,8.28,3.12,3.93), box(5.56,6.26,3.89,5.41), box(8.15,8.28,4.1,5)],
   wc: [box(8.53,8.99,3.6,4.20), box(8.93,9.17,4.46,4.9)],
   ch3: [box(1.33,2.23,2.88,3.02)],

@@ -125,12 +125,12 @@ export const TMA_TECHNICAL_POINTS = [
 
   // Séjour & Kitchen
   { id: 'tma-sej-tv',       room: 'sejour', kind: 'tv',     label: 'TMA #10 TV + 2×RJ45 + 3×16A', x: 5.47, y: 0.40, z: 7.15 },
-  { id: 'tma-sej-west-1',   room: 'sejour', kind: 'outlet', label: 'Séjour West 16A', x: 0.28, y: 0.30, z: 5.75 },
+  { id: 'tma-sej-west-1',   room: 'sejour', kind: 'outlet', label: 'Séjour West 16A', x: 0.28, y: 0.30, z: 3.41 },
   { id: 'tma-sej-west-2',   room: 'sejour', kind: 'outlet', label: 'Séjour SW 16A',   x: 0.28, y: 0.30, z: 7.95 },
   { id: 'tma-kit-pen',      room: 'sejour', kind: 'outlet', label: 'TMA #5 Peninsula 2×16A', x: 3.70, y: 1.05, z: 5.46 },
   { id: 'tma-kit-water',    room: 'sejour', kind: 'plumbing', label: 'Sink Water/Drain', x: 3.23, y: 0.55, z: 3.16 },
   { id: 'tma-kit-cook',     room: 'sejour', kind: 'outlet', label: '32A Induction',   x: 5.46, y: 0.45, z: 4.37 },
-  { id: 'tma-sej-rad',      room: 'sejour', kind: 'radiator', label: 'TMA #11 Radiator', x: 5.44, y: 0.50, z: 6.12 },
+  { id: 'tma-sej-rad',      room: 'entree', kind: 'radiator', label: 'TMA #11 Radiator', x: 6.66, y: 0.50, z: 6.69 },
 
   // Chambre 1 (South-East)
   { id: 'tma-ch1-bed-1',    room: 'ch1', kind: 'outlet', label: 'TMA #19 Bedside 16A N', x: 11.09, y: 0.30, z: 7.80 },

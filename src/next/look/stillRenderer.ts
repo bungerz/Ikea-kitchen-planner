@@ -42,9 +42,16 @@ export class StillRenderer {
   private blend = new FullScreenQuad(new ShaderMaterial({
     uniforms: { previous: { value: null }, next: { value: null }, weight: { value: 1 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-    // Cap single-frame highlights so one bright sample cannot leave a speck.
+    // A lone pixel brighter than everything around it is a hairline gap between two
+    // surfaces, not a highlight. Averaged in, it would leave a speck.
     fragmentShader: `varying vec2 vUv; uniform sampler2D previous, next; uniform float weight;
-      void main() { gl_FragColor = mix(texture2D(previous, vUv), min(texture2D(next, vUv), vec4(40.)), weight); }`,
+      void main() {
+        ivec2 at = ivec2(gl_FragCoord.xy), last = textureSize(next, 0) - 1;
+        vec4 around = vec4(0.);
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) if (x != 0 || y != 0)
+          around = max(around, texelFetch(next, clamp(at + ivec2(x, y), ivec2(0), last), 0));
+        gl_FragColor = mix(texture2D(previous, vUv), min(min(texture2D(next, vUv), around), vec4(40.)), weight);
+      }`,
     depthTest: false, depthWrite: false
   }));
   private sunHome = new Vector3();

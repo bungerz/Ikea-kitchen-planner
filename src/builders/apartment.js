@@ -1,3 +1,6 @@
+import {
+  basin, bathtub, chrome, fittingBox, fittingRod, mirrorGlass, mixer, radiator, shadowGap, toilet, towelRail, vanity, washingMachine
+} from './sanitary.js';
 import * as THREE from 'three';
 import { APARTMENT_DIMS } from '../catalogs/furniture.js';
 import {
@@ -48,6 +51,9 @@ function addWallWithOpenings(parent, { axis, fixedCoord, start, end, thickness, 
     parent.add(mesh);
   };
 
+  // Sills and lintels reach a little into the wall beside them. Blocks that only
+  // touch let specks of sunlight through.
+  const joint = 0.02;
   let cursor = start;
   for (const op of sorted) {
     if (op.s > cursor) {
@@ -56,11 +62,11 @@ function addWallWithOpenings(parent, { axis, fixedCoord, start, end, thickness, 
     const opLen = op.e - op.s;
     const opMid = (op.s + op.e) / 2;
     if (op.y0 > 0.005) {
-      makeBox(opLen, op.y0, opMid, op.y0 / 2);
+      makeBox(opLen + joint, op.y0, opMid, op.y0 / 2);
     }
     if (op.y1 < height - 0.005) {
       const lintelH = height - op.y1;
-      makeBox(opLen, lintelH, opMid, op.y1 + lintelH / 2);
+      makeBox(opLen + joint, lintelH, opMid, op.y1 + lintelH / 2);
     }
     cursor = Math.max(cursor, op.e);
   }
@@ -247,16 +253,9 @@ function addDoorUnit(parent, { axis, coord, s, e, height = 2.04, openAngle = 0.4
  * Helper: modern flat white French radiator (at TMA locations)
  */
 function addRadiator(parent, { x, z, rotY = 0, w = 0.85, h = 0.65 }) {
-  const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: '#F5F5F2', roughness: 0.38, metalness: 0.15 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.07), mat);
-  body.position.y = 0.16 + h / 2;
-  body.castShadow = true;
-  g.add(body);
-  // Subtle top grille
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, 0.015, 0.065), new THREE.MeshStandardMaterial({ color: '#DCDCD8', roughness: 0.5 }));
-  grille.position.y = 0.16 + h + 0.005;
-  g.add(grille);
+  const g = radiator(w, h);
+  // Its back touches the wall 5 cm behind the point on the plan.
+  g.children.forEach(part => { part.position.z -= 0.05; });
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
   parent.add(g);
@@ -300,7 +299,8 @@ export function buildApartmentShell(scene) {
   }
 
   // Structural shell material (neutral warm architectural plaster / concrete edge caps)
-  const extWallMat = new THREE.MeshStandardMaterial({ color: '#E8E4DC', roughness: 0.88, metalness: 0.0, envMapIntensity: 0.24 });
+  // Shadows from both faces: with the inner face alone, sunlight slips in along the corners.
+  const extWallMat = new THREE.MeshStandardMaterial({ shadowSide: THREE.DoubleSide, color: '#E8E4DC', roughness: 0.88, metalness: 0.0, envMapIntensity: 0.24 });
   const intWallMat = new THREE.MeshStandardMaterial({ color: '#F1EFEA', roughness: 0.90, metalness: 0.0, envMapIntensity: 0.24 });
 
   /* =====================================================================
@@ -410,6 +410,9 @@ export function buildApartmentShell(scene) {
     openings: [{ s: 9.72, e: 10.65, y0: 0, y1: 2.04 }], // Entrance door 93/203
     material: extWallMat
   });
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(0.93, 0.02, 0.26), new THREE.MeshStandardMaterial({ color: '#8c857b', roughness: 0.6 }));
+  sill.position.set(10.185, -0.005, 2.99);
+  northWallGroup.add(sill);
   addDoorUnit(northWallGroup, { axis: 'x', coord: 2.99, s: 9.72, e: 10.65, height: 2.04, openAngle: 0.08, swingSign: 1, isEntry: true });
 
   // East exterior wall of Entrée & Chambre 1 (x = 11.11..11.37, center 11.24, z = 2.86..11.25)
@@ -552,7 +555,8 @@ export function buildApartmentShell(scene) {
   buildEntreeCloset(root);
 
   // Radiators at exact TMA positions
-  // TMA #11 (x 5.44, z 6.12) falls in the open passage to the hallway, so it is not drawn.
+  addRadiator(root, { x: 0.32, z: 5.67, rotY:  Math.PI / 2, w: 0.80, h: 0.70 }); // Séjour west, between the windows
+  addRadiator(root, { x: 6.66, z: 6.65, rotY:  Math.PI,     w: 1.05, h: 0.70 }); // TMA #11 moved from the séjour to the hallway
   addRadiator(root, { x: 8.19, z: 8.25, rotY: -Math.PI / 2, w: 0.80, h: 0.65 }); // TMA #15 Ch2 east
   addRadiator(root, { x: 8.36, z: 8.25, rotY:  Math.PI / 2, w: 0.80, h: 0.65 }); // TMA #17 Ch1 west
   addRadiator(root, { x: 1.78, z: 2.97, rotY:  Math.PI,     w: 0.90, h: 0.62 }); // Ch3 south
@@ -733,15 +737,13 @@ function addFramedArt(parent, { x, y, z, rotY, w, h, variant }) {
  */
 function buildBathroomFixed(parent) {
   const g = new THREE.Group();
-  const ceramicMat = new THREE.MeshStandardMaterial({ color: '#F9F9F7', roughness: 0.12, metalness: 0.02 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: '#D4D8DC', roughness: 0.14, metalness: 0.94 });
   const ktTex = getBathroomTileTextures('taupe', 1, 1);
   const kdTex = getBathroomTileTextures('decor', 1, 1);
   const kevinTaupeMat = new THREE.MeshStandardMaterial({
     map: ktTex.map, normalMap: ktTex.normalMap, normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: ktTex.roughnessMap, roughness: 1.0
   });
   const kevinDecorMat = new THREE.MeshStandardMaterial({
-    map: kdTex.map, normalMap: kdTex.normalMap, normalScale: new THREE.Vector2(0.60, 0.60), roughnessMap: kdTex.roughnessMap, roughness: 1.0
+    map: kdTex.map, normalMap: kdTex.normalMap, normalScale: new THREE.Vector2(0.35, 0.35), roughnessMap: kdTex.roughnessMap, roughness: 1.0
   });
 
   // Full-height bathtub surround tiles (north wall + two side walls)
@@ -753,64 +755,50 @@ function buildBathroomFixed(parent) {
   sideR.position.set(8.27, H / 2, 3.52);
   g.add(backDecor, sideL, sideR);
 
-  // Bathtub body + Kevin Taupe tiled apron (tablier)
+  // Bathtub + Kevin Taupe tiled apron (tablier)
   const tubLen = 1.72, tubD = 0.74, tubH = 0.54;
   const tubX = 7.40;
-  const apron = new THREE.Mesh(new THREE.BoxGeometry(tubLen, tubH, 0.04), kevinTaupeMat);
-  apron.position.set(tubX, tubH / 2, 3.14 + tubD);
-  for (const tile of [backDecor, sideL, sideR, apron]) {
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(tubLen, tubH - 0.03, 0.03), kevinTaupeMat);
+  apron.position.set(tubX, (tubH - 0.03) / 2, 3.13 + tubD);
+  const tubEnd = new THREE.Mesh(new THREE.BoxGeometry(0.03, tubH - 0.03, tubD - 0.01), kevinTaupeMat);
+  tubEnd.position.set(tubX - tubLen / 2 + 0.016, (tubH - 0.03) / 2, 3.14 + tubD / 2);
+  for (const tile of [backDecor, sideL, sideR, apron, tubEnd]) {
     tile.name = tile === backDecor ? 'wall-4880348' : 'wall-4880347';
     mapTileUV(tile, 0.40, 0.25);
   }
-  const tubRim = new THREE.Mesh(new THREE.BoxGeometry(tubLen, 0.05, tubD), ceramicMat);
-  tubRim.position.set(tubX, tubH, 3.14 + tubD / 2);
-  const tubBasin = new THREE.Mesh(new THREE.BoxGeometry(tubLen - 0.14, tubH - 0.08, tubD - 0.14), new THREE.MeshStandardMaterial({ color: '#EAECEB', roughness: 0.16 }));
-  tubBasin.position.set(tubX, tubH / 2 + 0.02, 3.14 + tubD / 2);
+  const tub = bathtub(tubLen, tubD, tubH);
+  tub.position.set(tubX, 0, 3.14 + tubD / 2);
   const screen = new THREE.Mesh(
     new THREE.BoxGeometry(0.012, 1.40, 0.75),
     new THREE.MeshPhysicalMaterial({ color: '#E2F2F8', roughness: 0.04, transmission: 0.85, ior: 1.5, transparent: true, opacity: 0.25 })
   );
   screen.position.set(tubX - tubLen / 2 + 0.02, tubH + 0.70, 3.14 + tubD / 2);
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.35, 10), chromeMat);
-  rod.position.set(tubX + tubLen / 2 - 0.08, 1.45, 3.14 + tubD / 2);
-  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.02, 16), chromeMat);
-  head.position.set(tubX + tubLen / 2 - 0.24, 2.08, 3.14 + tubD / 2);
-  g.add(apron, tubRim, tubBasin, screen, rod, head);
+  g.add(apron, tubEnd, tub, screen);
 
-  // White Vanity Unit (Meuble Vasque Blanc) on west wall of SDB
-  const vanMat = new THREE.MeshStandardMaterial({ color: '#F5F5F2', roughness: 0.35 });
-  const vanBody = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.90), vanMat);
-  vanBody.position.set(5.80, 0.56, 4.35);
-  vanBody.castShadow = true;
-  const basinTop = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.045, 0.92), ceramicMat);
-  basinTop.position.set(5.80, 0.86, 4.35);
-  const tap = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.018, 0.14, 10), chromeMat);
-  tap.position.set(5.65, 0.94, 4.35);
-  const mirror = new THREE.Mesh(
-    new THREE.BoxGeometry(0.02, 0.80, 0.86),
-    new THREE.MeshStandardMaterial({ color: '#F0F4F6', roughness: 0.015, metalness: 1.0, envMapIntensity: 1.2 })
-  );
-  mirror.position.set(5.58, 1.48, 4.35);
-  const mirLight = new THREE.Mesh(
-    new THREE.BoxGeometry(0.04, 0.03, 0.60),
-    new THREE.MeshStandardMaterial({ color: '#FFF8EB', emissive: '#FFE4B5', emissiveIntensity: 1.25 })
-  );
-  mirLight.position.set(5.60, 1.92, 4.35);
-  g.add(vanBody, basinTop, tap, mirror, mirLight);
+  // Shower rail, hand shower and mixer on the short wall at the tub's east end
+  const wallX = 8.26, showerZ = 3.14 + tubD / 2;
+  fittingRod(g, [[wallX - 0.05, 1.15, showerZ], [wallX - 0.05, 1.95, showerZ]], 0.010);
+  for (const y of [1.17, 1.93]) fittingRod(g, [[wallX, y, showerZ], [wallX - 0.05, y, showerZ]], 0.010);
+  fittingRod(g, [[wallX - 0.06, 1.72, showerZ], [wallX - 0.13, 1.90, showerZ], [wallX - 0.17, 1.93, showerZ]], 0.012);
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.02, 32), chrome);
+  head.position.set(wallX - 0.19, 1.915, showerZ);
+  head.rotation.z = -0.5;
+  g.add(head);
+  fittingRod(g, [[wallX - 0.06, 1.72, showerZ], [wallX - 0.10, 1.20, showerZ + 0.08], [wallX - 0.09, 0.85, showerZ + 0.06], [wallX - 0.06, 0.80, showerZ + 0.02]], 0.006);
+  fittingRod(g, [[wallX - 0.05, 0.78, showerZ - 0.12], [wallX - 0.05, 0.78, showerZ + 0.12]], 0.020);
+  fittingRod(g, [[wallX - 0.05, 0.77, showerZ], [wallX - 0.14, 0.75, showerZ], [wallX - 0.17, 0.71, showerZ]], 0.011);
 
-  // Washing Machine (LL) in SW corner of SDB
-  const wm = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.85, 0.60), vanMat);
-  wm.position.set(5.88, 0.425, 5.10);
-  wm.castShadow = true;
-  const wmDoor = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.04, 20), new THREE.MeshStandardMaterial({ color: '#2B2D30', roughness: 0.22, metalness: 0.55 }));
-  wmDoor.rotation.z = Math.PI / 2;
-  wmDoor.position.set(6.19, 0.45, 5.10);
-  g.add(wm, wmDoor);
-
-  // Heated Towel Rail on East wall of SDB
-  const towelRail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.25, 0.52), vanMat);
-  towelRail.position.set(8.24, 1.32, 4.55);
-  g.add(towelRail);
+  // Vanity, mirror and light on the west wall, washing machine beside it
+  const unit = vanity(0.90, 0.46);
+  unit.position.set(5.80, 0, 4.42);
+  unit.rotation.y = Math.PI / 2;
+  const wm = washingMachine();
+  wm.position.set(5.87, 0, 5.09);
+  wm.rotation.y = Math.PI / 2;
+  const rail = towelRail(0.50, 1.10);
+  rail.position.set(8.24, 1.30, 4.55);
+  rail.rotation.y = -Math.PI / 2;
+  g.add(unit, wm, rail);
 
   parent.add(g);
 }
@@ -820,38 +808,31 @@ function buildBathroomFixed(parent) {
  */
 function buildWcFixed(parent) {
   const g = new THREE.Group();
-  const ceramic = new THREE.MeshStandardMaterial({ color: '#FAF9F6', roughness: 0.12 });
   const oakTex = getWoodPbrTextures('oak', 1, 1);
   const woodOak = new THREE.MeshStandardMaterial({ map: oakTex.map, normalMap: oakTex.normalMap, roughnessMap: oakTex.roughnessMap, roughness: 1.0 });
   const blackMat = new THREE.MeshStandardMaterial({ color: '#1E1F22', roughness: 0.35, metalness: 0.65 });
 
-  // Toilet bowl & cistern against north GT wall (z = 3.60)
-  const cistern = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.16), ceramic);
-  cistern.position.set(8.76, 0.64, 3.70);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.40, 16), ceramic);
-  base.position.set(8.76, 0.20, 3.92);
-  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.16, 0.10, 18), ceramic);
-  bowl.scale.set(1, 1, 1.25);
-  bowl.position.set(8.76, 0.41, 3.96);
-  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.025, 18), ceramic);
-  lid.scale.set(1, 1, 1.22);
-  lid.position.set(8.76, 0.47, 3.96);
-  g.add(cistern, base, bowl, lid);
+  const seat = toilet();
+  seat.position.set(8.76, 0, 3.605);
+  g.add(seat);
 
   // TMA #21 Future Lave-Mains (compact hand-wash basin on east wall of WC!)
-  const lmCab = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.48, 0.42), woodOak);
-  lmCab.position.set(9.05, 0.62, 4.68);
-  const lmBasin = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.06, 0.44), ceramic);
-  lmBasin.position.set(9.05, 0.89, 4.68);
-  const lmTap = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, 0.11, 10), blackMat);
-  lmTap.position.set(9.11, 0.96, 4.60);
-  const lmMirror = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.21, 0.21, 0.015, 24),
-    new THREE.MeshStandardMaterial({ color: '#F0F4F6', roughness: 0.015, metalness: 1.0, envMapIntensity: 1.2 })
-  );
-  lmMirror.rotation.z = Math.PI / 2;
-  lmMirror.position.set(9.15, 1.42, 4.68);
-  g.add(lmCab, lmBasin, lmTap, lmMirror);
+  const wash = new THREE.Group();
+  const cabinet = fittingBox(wash, [0.40, 0.46, 0.20], woodOak, [0, 0.55, -0.01]);
+  cabinet.name = 'wc-cabinet';
+  fittingBox(wash, [0.003, 0.44, 0.004], shadowGap, [0, 0.55, 0.091], 0.001);
+  wash.add(basin(0.44, 0.23, 0.90, 0.12));
+  const tap = mixer(0.8, blackMat);
+  tap.position.set(-0.15, 0.90, -0.05);
+  tap.rotation.y = 0.9;
+  wash.add(tap);
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.012, 64), mirrorGlass);
+  glass.rotation.x = Math.PI / 2;
+  glass.position.set(0, 1.45, -0.105);
+  wash.add(glass);
+  wash.position.set(9.05, 0, 4.68);
+  wash.rotation.y = -Math.PI / 2;
+  g.add(wash);
 
   parent.add(g);
 }
@@ -864,12 +845,17 @@ function buildEntreeCloset(parent) {
   const whiteDoor = new THREE.MeshStandardMaterial({ color: '#F3F2EE', roughness: 0.55 });
   const trimMat = new THREE.MeshStandardMaterial({ color: '#D4D0C8', roughness: 0.6 });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.60, H - 0.04, 2.24), whiteDoor);
-  body.position.set(9.54, (H - 0.04) / 2, 4.26);
+  // Three sliding doors, the middle one in front, between a top and a bottom rail.
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.54, H - 0.04, 2.24), trimMat);
+  body.position.set(9.51, (H - 0.04) / 2, 4.26);
   body.castShadow = true;
   body.receiveShadow = true;
-  const seam = new THREE.Mesh(new THREE.BoxGeometry(0.015, H - 0.08, 0.012), trimMat);
-  seam.position.set(9.845, (H - 0.04) / 2, 4.26);
-  g.add(body, seam);
+  g.add(body);
+  for (const i of [-1, 0, 1]) {
+    fittingBox(g, [0.022, H - 0.13, 0.77], whiteDoor, [i ? 9.795 : 9.825, (H - 0.04) / 2, 4.26 + i * 0.735]);
+    if (i) fittingBox(g, [0.006, 0.20, 0.018], chrome, [9.808, 1.05, 4.26 + i * 1.04], 0.002);
+  }
+  fittingBox(g, [0.006, 0.20, 0.018], chrome, [9.838, 1.05, 4.56], 0.002);
+  for (const y of [0.02, H - 0.05]) fittingBox(g, [0.06, 0.035, 2.24], trimMat, [9.812, y, 4.26]);
   parent.add(g);
 }

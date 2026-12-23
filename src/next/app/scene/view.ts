@@ -16,6 +16,7 @@ import { Flat } from './flat';
 import { Lighting, type LightMode } from './lighting';
 import { createCabinetMarker, createMarker } from './marker';
 import { cameraFor, type ViewId } from './views';
+import { zoneOf } from '../../look/zones';
 import { frame, hidden, wellSeen } from './framing';
 
 export type Pick =
@@ -124,7 +125,14 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
       t: instant ? 1 : 0, from: [camera.position.clone(), controls.target.clone(), camera.fov],
       to: [to.position, to.target, to.fov]
     };
+    settle(to.position);
     step(0);
+  }
+  /** Light the room the camera is in. From above, that is the living room. */
+  function settle(at: Vector3) {
+    if (at.y > 2.5) return lighting.setZone('living');
+    const room = detectRoomAt(at.x, at.z) as { id: string } | null;
+    if (room) lighting.setZone(zoneOf(room.id));
   }
   function goTo(next: ViewId, instant = false) {
     view = next;
@@ -197,6 +205,7 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
   }
   controls.addEventListener('start', () => { tween = null; });
   controls.addEventListener('change', redraw);
+  controls.addEventListener('end', () => settle(camera.position));
 
   /* ---- Picking ---- */
   const raycaster = new Raycaster(), ndc = new Vector2();

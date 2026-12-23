@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDefaultState } from '../src/core/designSchema.js';
 import { LEGACY_SCENARIOS_KEY, LEGACY_STORAGE_KEY, SCENARIOS_KEY, STORAGE_KEY } from '../src/core/state.js';
-import { BACKUP_KEY, NEXT_KEY, loadState, saveState } from '../src/next/store/persist.ts';
+import { BACKUP_KEY, HISTORY_KEY, NEXT_KEY, loadHistory, loadState, saveState } from '../src/next/store/persist.ts';
 import { SEED_PIECES, defaultState } from '../src/next/store/seed.ts';
 import { createStore } from '../src/next/store/store.ts';
-import { placePiece, setKitchen } from '../src/next/store/commands.ts';
+import { placePiece, setKitchen, setPaint } from '../src/next/store/commands.ts';
 import { shoppingList } from '../src/next/store/shopping.ts';
 
 function storage(entries = {}, { full = false } = {}) {
@@ -121,4 +121,40 @@ test('a save from a newer version, a full disk or a bad old save never destroys 
   loaded = loadState({ getItem() { throw new Error('private mode'); }, setItem() {} });
   assert.equal(loaded.notice, 'unavailable');
   assert.equal(loaded.writable, false);
+});
+
+test('changes can still be undone after a reload, but only on the save they belong to', () => {
+  const db = new Map(), storage = { getItem: k => db.get(k) ?? null, setItem: (k, v) => db.set(k, v), removeItem: k => db.delete(k) };
+  const open = () => {
+    const { state } = loadState(storage);
+    return createStore(state, { save: (s, h) => saveState(storage, s, h), history: loadHistory(storage, state) });
+  };
+  const first = open(), before = first.getState().design.kitchen.doorId;
+  first.dispatch(setKitchen('doorId', 'stensund-beige'));
+  first.dispatch(setPaint('ch1', { paintId: 'dv-lin-naturel', coverage: 'all' }));
+  first.undo();
+
+  const again = open();
+  assert.equal(again.redo().fr, 'Murs : Lin Naturel (Chambre 1)');
+  again.undo();
+  assert.equal(again.undo().fr, 'Façades : STENSUND Beige');
+  assert.equal(again.getState().design.kitchen.doorId, before);
+
+  const kept = db.get(HISTORY_KEY);
+  db.set(HISTORY_KEY, kept.replace('"doorId":"stensund-beige"', '"doorId":7'));
+  saveState(storage, loadState(storage).state);
+  assert.doesNotThrow(open);
+  db.set(HISTORY_KEY, kept);
+  saveState(storage, { ...loadState(storage).state, openVersion: 'elsewhere' });
+  assert.equal(open().getSnapshot().canUndo, false, 'another save: its history is ignored');
+});
+
+test('when storage is full, the undo history gives way to the work', () => {
+  const db = new Map([[HISTORY_KEY, 'x'.repeat(500)]]);
+  const storage = {
+    getItem: k => db.get(k) ?? null, removeItem: k => db.delete(k),
+    setItem(k, v) { if (k === HISTORY_KEY || db.has(HISTORY_KEY)) throw new Error('full'); db.set(k, v); }
+  };
+  assert.equal(saveState(storage, loadState(storage).state, { past: [], future: [] }), true);
+  assert.ok(db.has(NEXT_KEY) && !db.has(HISTORY_KEY));
 });

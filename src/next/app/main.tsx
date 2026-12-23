@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { loadState, saveState, type Storage } from '../store/persist';
+import { loadHistory, loadState, saveState, type Storage } from '../store/persist';
 import { createStore } from '../store/store';
 import { createLibrary } from '../versions/library';
 import { App } from './App';
@@ -15,7 +15,10 @@ const storage = browserStorage();
 const { state, notice, writable } = loadState(storage);
 // Keep the imported or repaired project, so the first run happens once.
 if (writable && (notice === 'imported' || notice === 'invalid')) saveState(storage, state);
-const store = createStore(state, { save: next => !writable || saveState(storage, next) });
+const store = createStore(state, {
+  save: (next, history) => !writable || saveState(storage, next, history),
+  history: writable && !notice ? loadHistory(storage, state) : undefined
+});
 
 const library = createLibrary();
 void library.load();

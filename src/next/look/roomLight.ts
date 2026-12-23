@@ -23,13 +23,13 @@ float dayEval(vec4 s, vec3 n) {
 vec3 dayIrradiance(vec3 pos, vec3 n) {
   vec3 uvw = (pos + n * .1 - dayMin) / daySize;
   vec3 e = vec3(dayEval(texture(dayR, uvw), n), dayEval(texture(dayG, uvw), n), dayEval(texture(dayB, uvw), n));
-  // West facade and loggia are outdoors. Other rooms borrow the nearest edge of the
-  // grid until they get their own.
-  float beyond = max(dayMin.x - pos.x, pos.x < dayMin.x + daySize.x ? pos.z - dayMin.z - daySize.z : 0.);
-  e = mix(e, dayOutside * (.6 + .4 * n.y), smoothstep(.1, .3, beyond));
-  // Rooms east and north of the grid can ask for an even fill instead of the edge.
-  float other = max(pos.x - dayMin.x - daySize.x, dayMin.z - pos.z);
-  e = mix(e, dayElsewhere * (.7 + .3 * n.y), dayElsewhereOn * smoothstep(.02, .12, other));
+  // Other rooms borrow the nearest edge of the grid, or can ask for an even fill.
+  vec2 past = max(dayMin.xz - pos.xz, pos.xz - dayMin.xz - daySize.xz);
+  float away = smoothstep(.02, .12, max(past.x, past.y));
+  e = mix(e, dayElsewhere * (.7 + .3 * n.y), dayElsewhereOn * away);
+  // The facades and the loggia are outdoors.
+  float beyond = max(.16 - pos.x, pos.z - (pos.x < 5.42 ? 8.66 : 11.08));
+  e = mix(e, dayOutside * (.6 + .4 * n.y), away * smoothstep(0., .2, beyond));
   return e * dayStrength;
 }
 `;
@@ -119,7 +119,7 @@ export class RoomLight {
         .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + declarations)
         .replace('#include <lights_fragment_maps>', lighting);
     };
-    material.customProgramCacheKey = () => 'room-light-1';
+    material.customProgramCacheKey = () => 'room-light-2';
     material.needsUpdate = true;
   }
 }

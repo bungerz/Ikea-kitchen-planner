@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { FurniturePiece } from '../contracts';
 import { bayOf, layoutOf } from '../kitchen/layout';
 import {
-  importProject, markVersion, moveThing, openVersion, placePiece, removeThing, setPrefs, takePlaceOf, updatePiece, type Pose
+  deletePiece, importProject, markVersion, moveThing, openVersion, placePiece, removeThing, setPrefs, takePlaceOf, updatePiece, type Pose
 } from '../store/commands';
 import { validPiece, type Notice } from '../store/persist';
 import { asItem, clampToRoom, poseInPlaceOf, spotFor, type Problem } from '../store/place';
@@ -173,15 +173,14 @@ export function App({ store, library, notice: loadNotice }: { store: Store; libr
     setDialog(null);
     if (!validPiece(piece)) return say(tr('Ce meuble est incomplet et n’a pas été ajouté.', 'This piece is incomplete and was not added.'));
     if (!correcting) return place(piece);
-    // The library is not part of the undo history, so no undo is offered here.
-    const command = updatePiece(piece);
-    if (store.dispatch(command)) say(command.label);
+    act(updatePiece(piece));
   };
 
   const actions: RoomActions = {
     act, turn, remove, place, swap, setRoom: chooseRoom,
     select: show,
-    create: piece => setDialog({ piece })
+    create: piece => setDialog({ piece }),
+    erase: piece => act(deletePiece(piece))
   };
 
   /** False, with a message, when the browser refuses to store it. */

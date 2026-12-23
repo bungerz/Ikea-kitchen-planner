@@ -187,7 +187,7 @@ function assemble(input: Blueprint, materials: Map<string, Material>, surfaces: 
 /** Build the model and measure it, so a wrong size is caught before it is placed.
  * `surfaces` holds loaded materials by finish id. Without them finishes are plain colours. */
 export function buildBlueprint(
-  input: unknown, surfaces: Partial<Record<string, Material>> = {}, { occlusion = true }: { occlusion?: boolean } = {}
+  input: unknown, surfaces: Partial<Record<string, Material>> = {}, { occlusion = true, detail = 1 }: { occlusion?: boolean; /** Below 1, coarser cushions. */ detail?: number } = {}
 ) {
   assertBlueprint(input);
   const group = new Group(), sized = new Box3(), whole = new Box3();
@@ -195,8 +195,8 @@ export function buildBlueprint(
   const materials = new Map(Object.entries(input.finishes).map(([id, f]) =>
     [id, (Object.hasOwn(surfaces, id) ? surfaces[id] : undefined) ?? material(f)]));
   // Cushions are dense meshes; a piece with many of them gets coarser ones.
-  let built = assemble(input, materials, surfaces, 1);
-  for (const detail of [.65, .45]) if (built.triangles > MAX_TRIANGLES) built = assemble(input, materials, surfaces, detail);
+  let built = assemble(input, materials, surfaces, detail);
+  for (const less of [.65, .45]) if (built.triangles > MAX_TRIANGLES) built = assemble(input, materials, surfaces, Math.min(detail, less));
   if (built.triangles > MAX_TRIANGLES) {
     throw new BlueprintError(`Invalid blueprint: more than ${MAX_TRIANGLES} triangles; use fewer cushions, repeats or spokes`);
   }

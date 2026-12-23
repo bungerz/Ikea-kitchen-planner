@@ -1,3 +1,4 @@
+import type { FurniturePiece } from '../contracts.ts';
 import type { AppState, Label } from './types.ts';
 
 export type Command = {
@@ -7,9 +8,11 @@ export type Command = {
   /** Quick repeats with the same key, such as arrow key moves, count as one step. */
   merge?: string;
   /** Leave the undo history alone. */ silent?: boolean;
+  /** Changes to the library of pieces can be undone too. */ library?: boolean;
 };
 
-/* Only these parts can be undone. The library of pieces and the view settings stay. */
+/* Only these parts can be undone, not the view settings. Pieces added to the library
+ * along the way stay; only a correction or a removal can be taken back. */
 const slices = {
   design: (s: AppState) => s.design,
   purchases: (s: AppState) => s.project.purchases,
@@ -17,12 +20,30 @@ const slices = {
   openVersion: (s: AppState) => s.openVersion
 };
 type Slice = keyof typeof slices;
-type Step = { label: Label; merge?: string; at: number; before: Partial<Record<Slice, unknown>>; after: Partial<Record<Slice, unknown>> };
+/** Null for a piece that is not in the library. */
+type Pieces = Record<string, FurniturePiece | null>;
+type Values = Partial<Record<Slice, unknown>> & { pieces?: Pieces };
+export type Step = { label: Label; merge?: string; at: number; before: Values; after: Values };
+export type History = { past: Step[]; future: Step[] };
+
+function pieceChanges(from: AppState, to: AppState): { before: Pieces; after: Pieces } | null {
+  const a = from.project.pieces, b = to.project.pieces;
+  const changed = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(id => a[id] !== b[id]);
+  const pick = (list: Record<string, FurniturePiece>) => Object.fromEntries(changed.map(id => [id, list[id] ?? null]));
+  return changed.length ? { before: pick(a), after: pick(b) } : null;
+}
 
 function restore(state: AppState, values: Step['before']): AppState {
   const project = { ...state.project };
   if ('purchases' in values) project.purchases = values.purchases as AppState['project']['purchases'];
   if ('budgetEur' in values) project.budgetEur = values.budgetEur as number | null;
+  if (values.pieces) {
+    project.pieces = { ...project.pieces };
+    for (const [id, piece] of Object.entries(values.pieces)) {
+      if (piece) project.pieces[id] = piece;
+      else delete project.pieces[id];
+    }
+  }
   return {
     ...state, project, design: (values.design as AppState['design']) ?? state.design,
     openVersion: 'openVersion' in values ? values.openVersion as string | null : state.openVersion
@@ -35,16 +56,19 @@ export type Snapshot = {
   saved: boolean;
 };
 
-export function createStore(initial: AppState, { save = (_: AppState): boolean => true, now = Date.now, limit = 100 } = {}) {
+export function createStore(initial: AppState, {
+  save = (_state: AppState, _history: History): boolean => true, now = Date.now, limit = 100,
+  history = { past: [], future: [] } as History
+} = {}) {
   let state = initial, saved = true;
-  let past: Step[] = [], future: Step[] = [];
+  let { past, future } = history;
   const listeners = new Set<() => void>();
   let snapshot: Snapshot;
   const publish = () => {
     snapshot = { state, saved, canUndo: past.length > 0, canRedo: future.length > 0, past: past.map(p => p.label) };
     for (const f of listeners) f();
   };
-  const commit = (next: AppState) => { state = next; saved = save(state); publish(); };
+  const commit = (next: AppState) => { state = next; saved = save(state, { past, future }); publish(); };
   publish();
 
   return {
@@ -64,6 +88,11 @@ export function createStore(initial: AppState, { save = (_: AppState): boolean =
         if (read(state) === read(next)) continue;
         step.before[name as Slice] = read(state);
         step.after[name as Slice] = read(next);
+      }
+      const pieces = command.library && pieceChanges(state, next);
+      if (pieces) {
+        step.before.pieces = pieces.before;
+        step.after.pieces = pieces.after;
       }
       if (Object.keys(step.after).length) {
         const last = past.at(-1);

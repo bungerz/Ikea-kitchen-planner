@@ -208,7 +208,8 @@ export default function AddFurniture({ lang, piece, onAdd, onClose }: AddFurnitu
   function add() {
     const candidate = history.list[history.index]?.candidate;
     if (!candidate) return;
-    const name = (form.name.trim() || candidate.blueprint.name).slice(0, 120);
+    const typed = (form.name.trim() || candidate.blueprint.name).slice(0, 120);
+    const name = typed.charAt(0).toUpperCase() + typed.slice(1);
     controller.current?.abort();
     onAdd({
       id: piece?.id ?? id(), name, brand: piece?.brand, url: cleanUrl(form.url) ?? undefined, price: priceOf(form),

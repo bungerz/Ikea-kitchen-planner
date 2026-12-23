@@ -38,7 +38,7 @@ Angles are in degrees. "turn" is [tilt, heading, roll], applied to the part arou
 Unknown fields are refused. All coordinates stay within -4..4.
 
 finish = { "color": "#rrggbb", "roughness"?: 0..1 (0.3 lacquer or gloss, 0.55 varnished wood, 0.9 to 1 cloth, rattan, paper), "metalness"?: 0..1, "opacity"?: 0..1 (glass, smoked or amber shades), "glow"?: 0..20 (only a lit filament or bulb), "surface"?: "linen"|"walnut"|"oak" (scanned texture; "linen" for any woven cloth, bouclé or velvet-like fabric; "oak" for light woods, "walnut" for medium and dark woods; the colour is what you want to see), "weave"?: 0.05..3 (size in metres of one texture repeat: larger makes a coarser weave), "wrap"?: 0.002..0.2 (tubes only: cord, rattan or paper wound in strips of this width) }
-Take colours from evenly lit areas of the photo and undo the lighting: give the colour of the material itself, not of its shadows or highlights.
+Take colours from evenly lit areas of the photo and undo the lighting: give the colour of the material itself, not of its shadows or highlights. Leather, velvet and wood are usually duller and greyer than they look: do not make a brown more orange or a colour more vivid than in the photo.
 
 Every part has "shape", "finish", and may have "sized": false, "repeat", "mirror".
 - "mirror": "x" | "z" | "xz" adds reflections across x = 0, z = 0 or both. One leg with "xz" makes four.

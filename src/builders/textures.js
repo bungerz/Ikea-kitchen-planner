@@ -421,10 +421,11 @@ export function getBathroomTileTextures(mode = 'taupe', repX = 4, repY = 6) {
         let d = (fbm(x * 0.02, y * 0.02, 3) - 0.5) * 16;
         let relief = 0.80;
         if (mode === 'decor') {
-          const diag = Math.sin((x + y) * 0.085) * 0.5 + Math.sin((x - y) * 0.085) * 0.5;
-          const band = ((Math.floor(x / 64) + Math.floor(y / 64)) % 2 === 0) ? 7 : -6;
-          d += diag * 9 + band;
-          relief = 0.72 + diag * 0.16 + (band > 0 ? 0.06 : -0.06);
+          // Pressed lozenges, eight across a tile: the light shows them more than the colour does.
+          const u = Math.abs(((x + y) / 64) % 1 * 2 - 1), v = Math.abs((((x - y) / 64) % 1 + 1) % 1 * 2 - 1);
+          const facet = Math.min(1, Math.min(1 - u, 1 - v) * 2.2);
+          d += (facet - 0.6) * 5;
+          relief = 0.66 + facet * 0.14;
         }
         img.data[idx]     = clampByte((mode === 'decor' ? 182 : 168) + d);
         img.data[idx + 1] = clampByte((mode === 'decor' ? 171 : 158) + d * 0.94);

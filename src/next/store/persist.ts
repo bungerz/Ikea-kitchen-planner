@@ -5,14 +5,18 @@ import { LEGACY_STORAGE_KEY, STORAGE_KEY } from '../../core/state.js';
 import { validLayout } from '../kitchen/layout.ts';
 import { SEED_PIECES, defaultState, designFrom } from './seed.ts';
 import { shoppingList, snapshotOf } from './shopping.ts';
+import type { History, Step } from './store.ts';
 import type { AppState, Design, Purchase } from './types.ts';
 
 export const NEXT_KEY = 'cassiopee_next_v1';
 /** Where an unreadable save is copied before anything replaces it. */
 export const BACKUP_KEY = NEXT_KEY + '_backup';
+/** The changes that can still be undone. Losing them loses no work. */
+export const HISTORY_KEY = NEXT_KEY + '_undo';
+const KEPT_STEPS = 20;
 const FORMAT = 'cassiopee-next', VERSION = 1;
 
-export type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
+export type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'> & Partial<Pick<globalThis.Storage, 'removeItem'>>;
 export type Notice = 'imported' | 'old-invalid' | 'invalid' | 'newer' | 'unavailable' | null;
 export type Loaded = { state: AppState; notice: Notice; writable: boolean };
 
@@ -146,9 +150,58 @@ export function serialize({ design, project, prefs, openVersion }: AppState): st
   return JSON.stringify({ format: FORMAT, version: VERSION, openVersion, design, project: { ...project, pieces }, prefs });
 }
 
-export function saveState(storage: Storage, state: AppState): boolean {
+/** Tells whether a history belongs to a save. */
+const fingerprint = (text: string) => {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = (h * 33 ^ text.charCodeAt(i)) >>> 0;
+  return text.length + ':' + h;
+};
+
+export function saveState(storage: Storage, state: AppState, history?: History): boolean {
+  const raw = serialize(state);
+  try { storage.setItem(NEXT_KEY, raw); }
+  catch {
+    // The work itself comes before the ability to undo it.
+    try {
+      storage.removeItem?.(HISTORY_KEY);
+      storage.setItem(NEXT_KEY, raw);
+      return true;
+    } catch { return false; }
+  }
+  if (history) {
+    try {
+      storage.setItem(HISTORY_KEY, JSON.stringify({
+        of: fingerprint(raw), past: history.past.slice(-KEPT_STEPS), future: history.future.slice(-KEPT_STEPS)
+      }));
+    } catch { try { storage.removeItem?.(HISTORY_KEY); } catch { /* it no longer matches the save, so it is ignored */ } }
+  }
+  return true;
+}
+
+/** The undo steps left by the last visit, if they fit the save and are all sound. */
+export function loadHistory(storage: Storage, state: AppState): History {
+  const none = { past: [], future: [] };
   try {
-    storage.setItem(NEXT_KEY, serialize(state));
-    return true;
-  } catch { return false; }
+    const raw = storage.getItem(HISTORY_KEY), save = storage.getItem(NEXT_KEY);
+    if (!raw || !save) return none;
+    const data = JSON.parse(raw);
+    if (!record(data) || data.of !== fingerprint(save) || !Array.isArray(data.past) || !Array.isArray(data.future)) return none;
+    const steps = [...data.past, ...data.future] as Step[];
+    const library = { ...state.project.pieces };
+    for (const step of steps) for (const values of [step.before, step.after]) {
+      for (const [id, piece] of Object.entries(values.pieces ?? {})) {
+        if (piece !== null && (!validPiece(piece) || piece.id !== id)) return none;
+        if (piece) library[id] ??= piece;
+      }
+    }
+    for (const step of steps) {
+      if (!text(step.label?.fr) || !text(step.label.en)) return none;
+      for (const values of [step.before, step.after]) {
+        if (values.design && parseDesign(values.design, library).dropped) return none;
+      }
+      // A new visit starts new steps.
+      delete step.merge;
+    }
+    return { past: data.past, future: data.future };
+  } catch { return none; }
 }

@@ -7,6 +7,7 @@ import { getItemFootprint } from '../../../core/floorplan.js';
 import { loadModel } from '../../look/models';
 import { resurfaceItem, sofaModel, type Surfaces } from '../../look/room';
 import { buildBlueprint, type Blueprint } from '../../furniture/blueprint';
+import { catalogueBlueprint, chair } from '../../furniture/catalogue';
 import { loadSurfaces } from '../../furniture/materials';
 import type { FurniturePiece } from '../../contracts';
 import type { Item } from '../../store/types';
@@ -54,19 +55,22 @@ export function itemContent(item: Item, surfaces: Surfaces): Object3D {
     const f = getItemFootprint(item);
     return box(f.w, (item.h ?? .8) * (Number(item.scaleFactor) || 1), f.d);
   }
-  const lounge = item.room === 'sejour';
-  if (lounge && item.kind === 'sofa' && item.modelId === 'soderhamn') return sofaModel(item, surfaces);
+  // `upgradeItem` draws these a moment later.
+  if (catalogueBlueprint(item)) return new Group();
+  if (item.kind === 'sofa' && item.modelId === 'soderhamn') return sofaModel(item, surfaces);
   const built = buildFurnitureItemMesh(item) as Object3D;
   built.position.set(0, 0, 0);
   built.rotation.set(0, 0, 0);
   built.userData = {};
-  if (lounge && item.kind !== 'sofa' && item.kind !== 'plant') resurfaceItem(built, item, surfaces);
+  if (item.kind !== 'sofa' && item.kind !== 'plant') resurfaceItem(built, item, surfaces);
   return built;
 }
 
 /** Swap in a scanned model once it has downloaded, for the pieces that have one. */
 export async function upgradeItem(item: Item, content: Object3D): Promise<Object3D | null> {
-  if (item.room !== 'sejour') return null;
+  const blueprint = catalogueBlueprint(item);
+  if (blueprint) return drawn(blueprint);
+  if (item.kind === 'diningTable') return tableWithChairs(item, content);
   if (item.kind === 'plant') return fitted('potted_plant_02', item.w ?? .52, item.d ?? .52);
   if (item.kind !== 'tvUnit') return null;
   const unit = await fitted('modern_wooden_cabinet', item.w ?? 1.8, item.d ?? .42, item.h ?? .5);
@@ -78,17 +82,39 @@ export async function upgradeItem(item: Item, content: Object3D): Promise<Object
   return new Group().add(content, unit);
 }
 
+const catalogue = new Map<string, Promise<Group>>();
+/** A catalogue piece, drawn once per size and finish. */
+async function drawn(blueprint: Blueprint) {
+  const key = JSON.stringify(blueprint);
+  if (!catalogue.has(key)) catalogue.set(key, build(blueprint, .5));
+  return (await catalogue.get(key)!).clone();
+}
+
+async function tableWithChairs(item: Item, content: Object3D) {
+  const seat = await drawn(chair(item.finish)), table = new Group();
+  // The first level of detail holds the table and one group per chair.
+  const [detail] = content.children;
+  for (const part of [...detail.children]) {
+    if (part.name === 'table-without-chairs') { table.add(part); continue; }
+    const copy = seat.clone();
+    copy.position.copy(part.position);
+    copy.rotation.copy(part.rotation);
+    table.add(copy);
+    disposeObject3D(part);
+  }
+  return table;
+}
+
 /* Building a described piece can take a second or two, so each one is built once and
  * copied. Its geometry and materials stay until the description changes. */
 const built = new Map<string, { blueprint: Blueprint; group: Promise<Group> }>();
 
-async function build(piece: FurniturePiece): Promise<Group> {
-  const blueprint: Blueprint = piece.blueprint;
+async function build(blueprint: Blueprint, detail = 1): Promise<Group> {
   let group: Group;
   try {
-    group = buildBlueprint(blueprint, await loadSurfaces(blueprint)).group;
+    group = buildBlueprint(blueprint, await loadSurfaces(blueprint), { detail }).group;
   } catch (error) {
-    console.warn('Piece could not be drawn', piece.id, error);
+    console.warn('Piece could not be drawn', blueprint.name, error);
     const [w, h, d] = blueprint.size;
     group = box(w, h, d);
     if (blueprint.mount === 'ceiling') group.position.y = -h - .6;
@@ -117,7 +143,7 @@ export async function pieceContent(piece: FurniturePiece): Promise<Object3D> {
   let entry = built.get(piece.id);
   if (entry?.blueprint !== piece.blueprint) {
     void entry?.group.then(release);
-    entry = { blueprint: piece.blueprint, group: build(piece) };
+    entry = { blueprint: piece.blueprint, group: build(piece.blueprint) };
     built.set(piece.id, entry);
   }
   return (await entry.group).clone();
