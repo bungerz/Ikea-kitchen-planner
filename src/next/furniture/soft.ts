@@ -14,6 +14,7 @@ const noise2 = (x: number, y: number, seed: number) =>
 export type Trim = { /** Height of the seam, -1 bottom to 1 top. */ y: number; radius: number; wave?: number };
 export type Pad = {
   size: [number, number, number]; radius?: number; puff?: number; folds?: number; seed?: number;
+  /** Radius of the corners seen from above, for a rounded or D-shaped cushion. */ corner?: number;
   /** Stitched points pulled into the top. */ quilt?: { nx: number; nz: number; depth: number };
 };
 export type Pillow = {
@@ -21,10 +22,10 @@ export type Pillow = {
   /** How far the middle of each edge draws in. */ pinch?: number; /** Blunt corners, as a share of the size. */ round?: number; slump?: number; folds?: number; seed?: number;
 };
 
-/** A boxed cushion or upholstered panel. */
-export function padGeometry({ size: [w, h, d], radius = .02, puff = 0, folds = 0, seed = 1, quilt }: Pad) {
-  const steps = (v: number) => Math.max(8, Math.min(quilt || folds ? 110 : 40, Math.round(v / .018)));
-  const geo = new BoxGeometry(w, h, d, steps(w), 12, steps(d));
+/** A boxed cushion or upholstered panel. `detail` below 1 makes a coarser mesh. */
+export function padGeometry({ size: [w, h, d], radius = .02, puff = 0, folds = 0, seed = 1, quilt, corner = 0 }: Pad, detail = 1) {
+  const steps = (v: number) => Math.max(8, Math.min(Math.round((quilt || folds ? 110 : 40) * detail), Math.round(v / .018 * detail)));
+  const geo = new BoxGeometry(w, h, d, steps(w), Math.round(12 * detail), steps(d));
   const p = geo.attributes.position, half = [w / 2, h / 2, d / 2];
   const r = Math.min(radius, ...half.map(v => v * .98));
   const v = new Vector3(), core = new Vector3(), out = new Vector3();
@@ -57,7 +58,17 @@ export function padGeometry({ size: [w, h, d], radius = .02, puff = 0, folds = 0
       const pucker = 1 + .35 * Math.sin(Math.atan2(dz, dx) * 6 + hash(cellId) * 6.28);
       ny -= y ** 2 * quilt.depth * (.8 + .4 * hash(cellId + 5)) * pucker * Math.exp(-((dist / (cell * .24)) ** 1.4));
     }
-    p.setXYZ(i, v.x + nx, v.y + ny, v.z + nz);
+    let px = v.x + nx, pz = v.z + nz;
+    if (corner > r) {
+      // Pull the square corners of the plan onto a circle.
+      const cx = half[0] - corner, cz = half[2] - corner;
+      const dx = Math.abs(px) - cx, dz = Math.abs(pz) - cz;
+      if (dx > 0 && dz > 0) {
+        const k = Math.max(dx, dz) / Math.hypot(dx, dz);
+        px = Math.sign(px) * (cx + dx * k); pz = Math.sign(pz) * (cz + dz * k);
+      }
+    }
+    p.setXYZ(i, px, v.y + ny, pz);
   }
   geo.computeVertexNormals();
   return geo;
@@ -96,8 +107,8 @@ function pillowOutline(pillow: Pillow, s: number, t: number): [number, number] {
 }
 
 /** A loose pillow with one seam around it. It stands in the XY plane, front towards +Z. */
-export function pillowGeometry(pillow: Pillow) {
-  const { size: [w, h, thick], slump = .15, folds = .006, seed = 1 } = pillow, n = 56;
+export function pillowGeometry(pillow: Pillow, detail = 1) {
+  const { size: [w, h, thick], slump = .15, folds = .006, seed = 1 } = pillow, n = Math.round(56 * detail);
   const position: number[] = [], index: number[] = [];
   for (const side of [1, -1]) {
     const base = position.length / 3;
