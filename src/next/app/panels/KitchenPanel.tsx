@@ -4,6 +4,7 @@ import type { Command } from '../../store/store';
 import type { Kitchen } from '../../store/types';
 import { useLang } from '../i18n';
 import { Choices } from '../ui';
+import { Cabinets } from './Cabinets';
 
 const METALS = { black: '#26272a', brass: '#c3a05c', steel: 'linear-gradient(135deg, #eef0f2, #a9aeb4)' };
 const SPLASH = {
@@ -14,7 +15,9 @@ const SPLASH = {
 };
 const SLATS = { oak: '#b88f5f', walnut: '#63432e', black: '#26272a', white: '#f4f3ee' };
 
-export function KitchenPanel({ kitchen, act }: { kitchen: Kitchen; act(command: Command): void }) {
+export function KitchenPanel({ kitchen, act, bay, selectBay }: {
+  kitchen: Kitchen; act(command: Command): void; bay: string | null; selectBay(id: string | null): void;
+}) {
   const { lang, tr } = useLang();
   const word = (id: string) => {
     const text = KITCHEN_WORDS[id]?.[lang] ?? id;
@@ -31,6 +34,7 @@ export function KitchenPanel({ kitchen, act }: { kitchen: Kitchen; act(command: 
   return (
     <>
       <h2>{tr('La cuisine', 'The kitchen')}</h2>
+      <Cabinets kitchen={kitchen} act={act} bay={bay} selectBay={selectBay} />
       <Choices title={tr('Façades', 'Fronts')} value={kitchen.doorId} onChoose={choose('doorId')}
         options={(DOORS as any[]).map(d => ({
           value: d.id, label: d.name, swatch: d.hex,
@@ -59,8 +63,6 @@ export function KitchenPanel({ kitchen, act }: { kitchen: Kitchen; act(command: 
             value, swatch: SLATS[value],
             label: { oak: tr('Chêne', 'Oak'), walnut: tr('Noyer', 'Walnut'), black: tr('Noir', 'Black'), white: tr('Blanc', 'White') }[value]
           }))} />}
-      <p className="note">{tr('Déplacer, ajouter ou retirer les meubles de cuisine un par un viendra dans une prochaine étape.',
-        'Moving, adding or removing kitchen cabinets one by one comes in a later step.')}</p>
     </>
   );
 }

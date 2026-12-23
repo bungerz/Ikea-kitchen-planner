@@ -102,8 +102,10 @@ function kitchenLines(k, fr) {
   const lines = [{
     ...common, id: 'kitchen:doors', variant: doors.id + '/' + k.hardware, brand: 'IKEA',
     name: fr ? 'Cuisine en U' : 'U-shaped kitchen', product: 'METOD · ' + doors.name, finish: doors.name,
-    detail: fr ? 'Caissons, tiroirs, façades, plinthes et quincaillerie, hors électroménager'
-      : 'Frames, drawers, fronts, plinths and hardware, excluding appliances',
+    detail: (fr ? 'Caissons, tiroirs, façades, plinthes et quincaillerie, hors électroménager'
+      : 'Frames, drawers, fronts, plinths and hardware, excluding appliances')
+      + (!k.layout ? '' : fr ? '. Estimation du plan IKEA de départ : vos changements de meubles ne sont pas comptés'
+        : '. Estimate for the original IKEA plan: your cabinet changes are not counted'),
     unitPriceEur: DOOR_SERIES_ESTIMATE_EUR[doors.id]
   }, {
     ...common, id: 'kitchen:worktop', variant: top.id, brand: 'IKEA', name: fr ? 'Plan de travail' : 'Worktop',

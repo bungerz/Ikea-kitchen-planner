@@ -35,7 +35,7 @@ export class Flat {
     shell.studioGroundPlane.visible = false;
     if (overlays?.group) overlays.group.visible = false;
     layTiles(shell.root, surfaces.tile);
-    dressFixedRoom(shell.root, kitchenBuilder);
+    dressFixedRoom(shell.root);
     this.curtains = pleatedCurtains(shell.curtainGroup);
     this.slab = upperSlab();
     Object.assign(this.slab.material as MeshStandardMaterial, { colorWrite: false, depthWrite: false });

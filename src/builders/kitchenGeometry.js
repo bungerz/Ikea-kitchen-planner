@@ -62,7 +62,7 @@ function panelFront(w, h, thickness, beadboard) {
 
 export function cabinetFront(spec, profile, thickness) {
   const { w, h, kind, gripEdge } = spec;
-  if (kind !== 'cover' && (profile === 'stensund' || profile === 'bodbyn')) {
+  if (kind !== 'cover' && kind !== 'filler' && (profile === 'stensund' || profile === 'bodbyn')) {
     return panelFront(w, h, thickness, profile === 'stensund');
   }
   if (profile === 'voxtorp' && gripEdge !== 'none') {
@@ -110,7 +110,7 @@ export function cabinetPull(length, horizontal) {
 
 // Outer dimensions include the bevel. Size the opening at its narrowest point.
 // The UV origin is shared across worktops for contiguous stone veining.
-export function worktopGeometry(w, d, thickness, cx, cz, opening) {
+export function worktopGeometry(w, d, thickness, cx, cz, openings = []) {
   const bevel = 0.002;
   function rectangle(path, x, y, halfW, halfD) {
     path.moveTo(x - halfW, y - halfD);
@@ -121,7 +121,7 @@ export function worktopGeometry(w, d, thickness, cx, cz, opening) {
     return path;
   }
   const shape = rectangle(new THREE.Shape(), 0, 0, w / 2 - bevel, d / 2 - bevel);
-  if (opening) {
+  for (const opening of openings) {
     shape.holes.push(rectangle(new THREE.Path(), opening.x - cx, cz - opening.z,
       opening.w / 2 + bevel, opening.d / 2 + bevel));
   }

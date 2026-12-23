@@ -2,6 +2,7 @@ import type { FurniturePiece, PlacedPiece } from '../contracts.ts';
 import { ROOMS } from '../../catalogs/furniture.js';
 import { mergeAndValidateState } from '../../core/designSchema.js';
 import { LEGACY_STORAGE_KEY, STORAGE_KEY } from '../../core/state.js';
+import { validLayout } from '../kitchen/layout.ts';
 import { SEED_PIECES, defaultState, designFrom } from './seed.ts';
 import { shoppingList, snapshotOf } from './shopping.ts';
 import type { AppState, Design, Purchase } from './types.ts';
@@ -51,6 +52,10 @@ export function parseDesign(design: unknown, library: unknown, prefs: AppState['
     sunSeason: prefs.sunSeason, sunHour: prefs.sunHour
   }) as any;
   let dropped = 0;
+  if (checked.kitchen.layout !== undefined && !validLayout(checked.kitchen.layout)) {
+    delete checked.kitchen.layout;
+    dropped++;
+  }
   const pieces: Record<string, FurniturePiece> = { ...SEED_PIECES };
   for (const [id, piece] of Object.entries(library)) {
     if (validPiece(piece) && piece.id === id) pieces[id] = piece;

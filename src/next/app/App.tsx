@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { FurniturePiece } from '../contracts';
+import { bayOf, layoutOf } from '../kitchen/layout';
 import {
   importProject, markVersion, moveThing, openVersion, placePiece, removeThing, setPrefs, takePlaceOf, updatePiece, type Pose
 } from '../store/commands';
@@ -51,6 +52,7 @@ export function App({ store, library, notice: loadNotice }: { store: Store; libr
   const [room, setRoom] = useState<RoomId>('sejour');
   const [shown, setShown] = useState<ViewId>('cuisine');
   const [chosen, select] = useState<string | null>(null);
+  const [chosenBay, selectBay] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [section, setSection] = useState<Section | null>('list');
   const [dialog, setDialog] = useState<{ piece?: FurniturePiece } | null>(null);
@@ -63,8 +65,13 @@ export function App({ store, library, notice: loadNotice }: { store: Store; libr
   const selected = chosen && (design.items.some(i => i.uid === chosen) || design.placed.some(p => p.uid === chosen))
     ? chosen : null;
 
-  const latest = useRef(selected);
-  latest.current = selected;
+  const layout = layoutOf(design.kitchen);
+  const bay = tab === 'kitchen' && chosenBay && (chosenBay === 'corner' || bayOf(layout, chosenBay)) ? chosenBay : null;
+  const latest = useRef({ selected, bay });
+  latest.current = { selected, bay };
+  useEffect(() => { view.current?.selectBay(bay); }, [bay, state]);
+  useEffect(() => { if (bay) view.current?.revealBay(bay); }, [bay]);
+  useEffect(() => { if (bay) panel.current?.scrollTo({ top: 0 }); }, [bay]);
   useEffect(() => { view.current?.select(selected); }, [selected, state]);
   useEffect(() => { if (selected) panel.current?.scrollTo({ top: 0 }); }, [selected]);
   useEffect(() => { panel.current?.scrollTo({ top: 0 }); }, [tab]);
@@ -233,10 +240,11 @@ export function App({ store, library, notice: loadNotice }: { store: Store; libr
   const events = useRef<Events>(null!);
   events.current = {
     pick(pick) {
-      if (!pick) return select(null);
+      if (!pick) { selectBay(null); return select(null); }
       setOpen(true);
       if (pick.kind === 'kitchen') {
         select(null);
+        selectBay(pick.bay);
         return setTab('kitchen');
       }
       setTab('rooms');
@@ -257,6 +265,7 @@ export function App({ store, library, notice: loadNotice }: { store: Store; libr
     const command = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
     if (command && key === 'z') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
     if (command && key === 'y') { e.preventDefault(); return redo(); }
+    if (bay && e.key === 'Escape') return selectBay(null);
     if (command || e.altKey || !selected) return;
     if (e.key === 'Escape') select(null);
     else if (e.key === 'Delete') remove(selected);
@@ -288,7 +297,10 @@ export function App({ store, library, notice: loadNotice }: { store: Store; libr
         </header>
 
         <main className="view">
-          <View3D store={store} view={view} events={events} onReady={() => view.current?.select(latest.current)} />
+          <View3D store={store} view={view} events={events} onReady={() => {
+            view.current?.select(latest.current.selected);
+            view.current?.selectBay(latest.current.bay);
+          }} />
           <select className="where" aria-label={tr('Vue', 'View')} value={shown} onChange={e => {
             const next = e.target.value as ViewId;
             if (tab === 'rooms' && ROOM_IDS.includes(next as RoomId)) chooseRoom(next as RoomId);
@@ -322,7 +334,7 @@ export function App({ store, library, notice: loadNotice }: { store: Store; libr
         </nav>
 
         <div className="panel" ref={panel}>
-          {tab === 'kitchen' && <KitchenPanel kitchen={design.kitchen} act={act} />}
+          {tab === 'kitchen' && <KitchenPanel kitchen={design.kitchen} act={act} bay={bay} selectBay={selectBay} />}
           {tab === 'rooms' && <RoomsPanel state={state} room={room} selected={selected} problem={problem}
             section={section} setSection={setSection} actions={actions} />}
           {tab === 'shopping' && <ShoppingPanel state={state} act={act} />}

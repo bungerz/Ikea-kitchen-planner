@@ -79,28 +79,12 @@ export function woodClaustra(claustraGroup: Object3D, wood: MeshStandardMaterial
   resurface(claustraGroup, () => wood, m => m === wood);
 }
 
-/** Changes to the fixed room and kitchen that only need doing once. */
-export function dressFixedRoom(apartmentRoot: Object3D, kitchenBuilder: any) {
+/** Changes to the fixed room that only need doing once. */
+export function dressFixedRoom(apartmentRoot: Object3D) {
   apartmentRoot.traverse(o => {
     // The framed picture was placed on what is now the splashback.
     const mesh = o as Mesh;
     if (mesh.isMesh && (mesh.geometry as BoxGeometry).parameters?.width === .56 && o.parent) o.parent.visible = false;
-  });
-
-  // White fillers where the frames leave a step or gap.
-  const white = new MeshStandardMaterial({ color: '#F4F3EF', roughness: .62 });
-  const filler = (w: number, h: number, d: number, x: number, y: number, z: number) => {
-    const m = new Mesh(new BoxGeometry(w, h, d), white);
-    m.position.set(x, y, z);
-    kitchenBuilder.root.add(m);
-  };
-  filler(.6, .024, .014, 4.67, .892, 3.715);     // Under the oven
-  filler(.014, .92, .16, 5.105, 1.94, 5.28);     // Beside the last wall unit
-  filler(.014, .78, .18, 4.892, .47, 4.69);      // Base corner
-
-  // Printed hob zones, not lights.
-  kitchenBuilder.appliances.traverse((o: Mesh) => {
-    if ((o.material as any)?.isMeshBasicMaterial) o.material = new MeshStandardMaterial({ color: '#6E7278', roughness: .4 });
   });
 }
 

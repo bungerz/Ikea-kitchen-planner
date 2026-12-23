@@ -1,6 +1,7 @@
 import type { FurniturePiece, PlacedPiece } from '../contracts.ts';
 import { COUNTERTOPS, DOORS, DULUX_PAINTS } from '../../catalogs/materials.js';
 import { furnitureLine, purchaseRoomName } from '../../core/budget.js';
+import { IKEA_LAYOUT, type Layout } from '../kitchen/layout.ts';
 import type { Command } from './store.ts';
 import type { AppState, Design, Item, Kitchen, Label, Paint, Prefs, Purchase } from './types.ts';
 import { poseInPlaceOf } from './place.ts';
@@ -33,6 +34,7 @@ export function kitchenLabel(key: keyof Kitchen, value: string): Label {
     case 'backsplash': return label('Crédence ' + word.fr, 'Backsplash: ' + word.en);
     case 'claustraHeight': return label('Claustra : ' + word.fr, 'Slat screen: ' + word.en);
     case 'claustraFinish': return label('Claustra en ' + WOOD[value].fr, 'Slat screen in ' + WOOD[value].en);
+    case 'layout': return label('Meubles de cuisine', 'Kitchen cabinets');
     default: return label('Cuisine modifiée', 'Kitchen changed');
   }
 }
@@ -41,6 +43,19 @@ export function setKitchen<K extends keyof Kitchen>(key: K, value: Kitchen[K]): 
   return {
     label: kitchenLabel(key, String(value)),
     apply: s => s.design.kitchen[key] === value ? s : design(s, { kitchen: { ...s.design.kitchen, [key]: value } })
+  };
+}
+
+/** Change the cabinets. The IKEA plan itself is stored as no layout at all. */
+export function setLayout(next: Layout, what: Label): Command {
+  const layout = JSON.stringify(next) === JSON.stringify(IKEA_LAYOUT) ? undefined : next;
+  return {
+    label: what,
+    apply(s) {
+      if (JSON.stringify(s.design.kitchen.layout) === JSON.stringify(layout)) return s;
+      const { layout: _, ...kitchen } = s.design.kitchen;
+      return design(s, { kitchen: layout ? { ...kitchen, layout } : kitchen });
+    }
   };
 }
 

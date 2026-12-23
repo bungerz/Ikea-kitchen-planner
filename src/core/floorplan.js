@@ -97,8 +97,8 @@ export const DOOR_SWINGS = [
  * Fixed kitchen appliance clearance zones (fridge door, dishwasher/oven pull-out).
  */
 export const APPLIANCE_ZONES = [
-  { id: 'zone-fridge', label: 'Fridge Door Clearance', minX: 1.95, maxX: 2.55, minZ: 3.74, maxZ: 4.35 },
-  { id: 'zone-oven',   label: 'Oven Door Clearance',   minX: 4.35, maxX: 4.98, minZ: 3.74, maxZ: 4.35 }
+  { id: 'zone-fridge', label: 'Fridge Door Clearance', minX: 1.70, maxX: 2.30, minZ: 3.74, maxZ: 4.35 },
+  { id: 'zone-oven',   label: 'Oven Door Clearance',   minX: 4.15, maxX: 4.75, minZ: 3.74, maxZ: 4.35 }
 ];
 
 /**
@@ -106,6 +106,7 @@ export const APPLIANCE_ZONES = [
  */
 export const FIXED_OBSTACLES = [
   { id: 'kitchen-u', label: 'IKEA METOD Kitchen', room: 'sejour', minX: 1.92, maxX: 5.49, minZ: 3.12, maxZ: 5.48 },
+  { id: 'kitchen-fridge', label: 'Fridge', room: 'sejour', minX: 1.68, maxX: 1.92, minZ: 3.12, maxZ: 3.78 },
   { id: 'entree-closet', label: 'Entrée Placard', room: 'entree', minX: 9.24, maxX: 9.86, minZ: 3.12, maxZ: 5.42 }
 ];
 
@@ -127,8 +128,8 @@ export const TMA_TECHNICAL_POINTS = [
   { id: 'tma-sej-west-1',   room: 'sejour', kind: 'outlet', label: 'Séjour West 16A', x: 0.28, y: 0.30, z: 5.75 },
   { id: 'tma-sej-west-2',   room: 'sejour', kind: 'outlet', label: 'Séjour SW 16A',   x: 0.28, y: 0.30, z: 7.95 },
   { id: 'tma-kit-pen',      room: 'sejour', kind: 'outlet', label: 'TMA #5 Peninsula 2×16A', x: 3.70, y: 1.05, z: 5.46 },
-  { id: 'tma-kit-water',    room: 'sejour', kind: 'plumbing', label: 'Sink Water/Drain', x: 3.47, y: 0.55, z: 3.16 },
-  { id: 'tma-kit-cook',     room: 'sejour', kind: 'outlet', label: '32A Induction',   x: 5.46, y: 0.45, z: 4.30 },
+  { id: 'tma-kit-water',    room: 'sejour', kind: 'plumbing', label: 'Sink Water/Drain', x: 3.23, y: 0.55, z: 3.16 },
+  { id: 'tma-kit-cook',     room: 'sejour', kind: 'outlet', label: '32A Induction',   x: 5.46, y: 0.45, z: 4.37 },
   { id: 'tma-sej-rad',      room: 'sejour', kind: 'radiator', label: 'TMA #11 Radiator', x: 5.44, y: 0.50, z: 6.12 },
 
   // Chambre 1 (South-East)

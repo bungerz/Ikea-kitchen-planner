@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { IKEA_BEDS, IKEA_SOFAS, MOBILIFIVER_TABLES } from '../src/catalogs/furniture.js';
 import { DOORS, COUNTERTOPS } from '../src/catalogs/materials.js';
 import { KitchenBuilder } from '../src/builders/kitchen.js';
+import { IKEA_LAYOUT, SHAFT, moveBay } from '../src/next/kitchen/layout.ts';
 import { buildFurnitureItemMesh } from '../src/builders/furniture3d.js';
 import { buildApartmentShell } from '../src/builders/apartment.js';
 import { buildSrgbDataTexture } from '../src/builders/textures.js';
@@ -114,11 +115,12 @@ test('METOD fronts keep 2.5 mm joints, profile depths, slab thickness and a boun
       close(local.max.z - local.min.z, def.thicknessMm / 1000);
     }
     const bounds = panels.map(m => new THREE.Box3().setFromObject(m, true));
-    close(bounds[1].min.y - bounds[2].max.y, 0.0025);
-    close(bounds[3].min.x - bounds[0].max.x, 0.0025);
-    close(bounds[17].min.z - bounds[16].max.z, 0.0025);
-    close(bounds[22].min.x - bounds[23].max.x, 0.0025);
-    close(bounds[23].min.x - bounds[26].max.x, 0.0025);
+    // Three drawers of one cabinet, then the same drawer of its neighbour.
+    const of = id => bounds.filter((_, i) => kitchen.frontSpecs[i].bay === id);
+    const [a, b] = [of('pen-1'), of('pen-2')];
+    close(a[0].min.y - a[1].max.y, 0.0025);
+    close(a[1].min.y - a[2].max.y, 0.0025);
+    close(a[0].min.x - b[0].max.x, 0.0025);
     if (def.profile === 'bodbyn' || def.profile === 'stensund') {
       const p = panels[0];
       const ray = new THREE.Raycaster(p.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0, 1)),
@@ -144,11 +146,11 @@ test('all worktops leave both cutouts open, expose the drain and support the hob
     for (const name of ['sink-rim', 'hob-glass']) {
       close(new THREE.Box3().setFromObject(kitchen.root.getObjectByName(name), true).min.y, top);
     }
-    for (const [x, z] of [[3.47, 3.44], [5.17, 4.30]]) {
+    for (const [x, z] of [[3.235, 3.44], [5.17, 4.395]]) {
       assert.equal(ray(x, z).intersectObject(kitchen.countertopGroup, true).length, 0);
     }
-    assert.ok(ray(3, 3.44).intersectObject(kitchen.countertopGroup, true).length);
-    assert.equal(ray(3.47, 3.44).intersectObject(kitchen.root, true)[0].object.name, 'sink-drain');
+    assert.ok(ray(3.8, 3.44).intersectObject(kitchen.countertopGroup, true).length);
+    assert.equal(ray(3.235, 3.44).intersectObject(kitchen.root, true)[0].object.name, 'sink-drain');
   }
 });
 
@@ -187,16 +189,32 @@ test('Android manual sRGB mip pyramid averages in linear light and keeps linear 
   assert.deepEqual(Array.from(tex.mipmaps[1].data), [188, 188, 188, 128]);
 });
 
-test('the corner cabinet beside the oven opens above the worktop and swings away from the wall units', () => {
+test('nothing in the IKEA layout overlaps, and the oven column clears the hob side by 12 cm', () => {
   const kitchen = new KitchenBuilder(new THREE.Scene());
-  const corner = kitchen.frontSpecs.filter(s => s.x > 5 && s.rotY === 0);
-  assert.equal(corner.length, 1);
-  const [door] = corner;
-  for (const { id } of COUNTERTOPS) {
-    kitchen.applyCountertop(id);
-    const top = new THREE.Box3().setFromObject(kitchen.countertopGroup).max.y;
-    assert.ok(door.y - door.h / 2 > top, id);
+  kitchen.root.updateMatrixWorld(true);
+  const fronts = kitchen.frontsGroup.children.map(g => ({
+    bay: g.userData.bay, box: new THREE.Box3().setFromObject(g.children[0], true).expandByScalar(-0.001)
+  }));
+  const duct = new THREE.Box3().setFromObject(kitchen.root.getObjectByName('service-duct'), true);
+  close(duct.min.x, SHAFT.minX);
+  close(duct.max.z, SHAFT.maxZ);
+  for (const [i, a] of fronts.entries()) {
+    assert.ok(!a.box.intersectsBox(duct), a.bay + ' in the duct');
+    for (const b of fronts.slice(i + 1)) assert.ok(!a.box.intersectsBox(b.box), `${a.bay} in ${b.bay}`);
   }
-  // Handle on the wall side means hinges on the oven side.
-  assert.ok(door.handle.ox > 0);
+  const edge = (id, pick) => fronts.filter(f => f.bay === id).map(f => pick(f.box));
+  const oven = Math.max(...edge('oven', b => b.max.x).filter(x => x < 4.75));
+  const hob = Math.min(...edge('hob', b => b.min.x).filter(x => x > 4.5));
+  assert.ok(hob - oven > 0.10 && hob - oven < 0.13, String(hob - oven));
+});
+
+test('moving a cabinet moves its fronts, its appliance and the hole in the worktop', () => {
+  const kitchen = new KitchenBuilder(new THREE.Scene());
+  kitchen.applyAll({ ...kitchen.currentState, layout: moveBay(IKEA_LAYOUT, 'sink', 1) });
+  kitchen.root.updateMatrixWorld(true);
+  const down = x => new THREE.Raycaster(new THREE.Vector3(x, 1.3, 3.44), new THREE.Vector3(0, -1, 0));
+  assert.equal(down(3.835).intersectObject(kitchen.countertopGroup, true).length, 0);
+  assert.ok(down(3.235).intersectObject(kitchen.countertopGroup, true).length);
+  assert.equal(down(3.835).intersectObject(kitchen.root, true)[0].object.name, 'sink-drain');
+  assert.ok(Math.abs(kitchen.boxes.get('sink').x - 3.835) < 0.001);
 });

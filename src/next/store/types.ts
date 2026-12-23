@@ -1,4 +1,5 @@
 import type { FurniturePiece, Lang, PlacedPiece } from '../contracts.ts';
+import type { Layout } from '../kitchen/layout.ts';
 
 export type Label = { fr: string; en: string };
 
@@ -8,6 +9,8 @@ export type Kitchen = {
   hardware: 'black' | 'brass' | 'steel';
   claustraHeight: 'off' | 'half' | 'full';
   claustraFinish: 'oak' | 'walnut' | 'black' | 'white';
+  /** The cabinets. Absent while they are those of the IKEA plan. */
+  layout?: Layout;
   comboA?: unknown;
 };
 

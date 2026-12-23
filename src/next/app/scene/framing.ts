@@ -19,7 +19,8 @@ function samples(box: Box3) {
   return [centre, ...corners];
 }
 
-function hidden(from: Vector3, to: Vector3, walls: Object3D[]) {
+/** Whether a wall or cabinet stands between two points. */
+export function hidden(from: Vector3, to: Vector3, walls: Object3D[]) {
   const way = to.clone().sub(from), distance = way.length();
   raycaster.set(from, way.normalize());
   raycaster.far = distance - .08;

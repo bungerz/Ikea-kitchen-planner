@@ -49,7 +49,10 @@ export function differences(from: Design, to: Design, state: AppState): Differen
   for (const key of new Set([...Object.keys(from.kitchen), ...Object.keys(to.kitchen)]) as Set<keyof Kitchen>) {
     const value = to.kitchen[key];
     if (!same(from.kitchen[key], value)) {
-      add('kitchen:' + key, kitchenLabel(key, String(value)), d => ({ ...d, kitchen: { ...d.kitchen, [key]: value } }));
+      add('kitchen:' + key, kitchenLabel(key, String(value)), d => {
+        const { [key]: _, ...kitchen } = d.kitchen;
+        return { ...d, kitchen: (value === undefined ? kitchen : { ...kitchen, [key]: value }) as Kitchen };
+      });
     }
   }
 

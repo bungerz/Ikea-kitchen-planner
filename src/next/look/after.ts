@@ -35,7 +35,7 @@ export async function improve({ renderer, scene, camera, sun, sunData, parts, st
   movableGroup.remove(old); movableGroup.add(sofa);
 
   /* ---- Kitchen: matt lacquer with a fine texture, a real wall behind the sink ---- */
-  dressFixedRoom(apartmentShell.root, kitchenBuilder);
+  dressFixedRoom(apartmentShell.root);
 
   const curtains = pleatedCurtains(apartmentShell.curtainGroup);
   scene.add(curtains);

@@ -14,13 +14,13 @@ import type { Pose } from '../../store/commands';
 import type { AppState, Item } from '../../store/types';
 import { Flat } from './flat';
 import { Lighting, type LightMode } from './lighting';
-import { createMarker } from './marker';
+import { createCabinetMarker, createMarker } from './marker';
 import { cameraFor, type ViewId } from './views';
-import { frame, wellSeen } from './framing';
+import { frame, hidden, wellSeen } from './framing';
 
 export type Pick =
   | { kind: 'furniture'; uid: string; room: string }
-  | { kind: 'kitchen' }
+  | { kind: 'kitchen'; bay: string | null }
   | { kind: 'wall' | 'light' | 'floor'; room: string }
   | null;
 
@@ -56,7 +56,7 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
   controls.maxDistance = 40;
 
   const surfaces = await roomSurfaces();
-  let current = state, selected: string | null = null, view: ViewId = 'cuisine';
+  let current = state, selected: string | null = null, bay: string | null = null, view: ViewId = 'cuisine';
   let still: StillRenderer | undefined, changed = false;
   const redraw = () => still?.reset();
   // Pieces arrive one by one. Light them together, before the next frame.
@@ -71,10 +71,10 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
       redraw();
     });
   });
-  const marker = createMarker();
-  scene.add(marker.group);
+  const marker = createMarker(), cabinet = createCabinetMarker();
+  scene.add(marker.group, cabinet.group);
   const lighting = new Lighting(renderer, scene, flat, {
-    helpers: [marker.group], redraw: () => still?.syncSun(),
+    helpers: [marker.group, cabinet.group], redraw: () => still?.syncSun(),
     status: () => events.status({ mode: lighting.mode, working: lighting.working })
   });
   const coarse = matchMedia('(pointer: coarse)').matches;
@@ -102,6 +102,7 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
   };
 
   function mark(item = selected ? shapeOf(selected) : undefined) {
+    cabinet.show(bay ? flat.parts.kitchenBuilder.boxes.get(bay) : undefined);
     if (!item) {
       marker.group.visible = false;
       events.problem(null);
@@ -168,6 +169,20 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
     controls.maxPolarAngle = shot.lookingUp ? Math.PI * .66 : POLAR;
     move(shot);
   }
+  /** Turn to a kitchen cabinet when the middle of its front cannot be seen. */
+  function revealBay(id: string) {
+    const at = flat.parts.kitchenBuilder.boxes.get(id);
+    if (!at) return;
+    const side = Math.abs(Math.sin(at.rotY)) > .5;
+    const centre = new Vector3(at.x + Math.sin(at.rotY) * .39, at.h / 2, at.z + Math.cos(at.rotY) * .39);
+    const box = new Box3().setFromCenterAndSize(centre, new Vector3(side ? .04 : at.w, at.h, side ? at.w : .04));
+    const walls = [flat.parts.apartmentShell.root, flat.parts.kitchenBuilder.root];
+    camera.updateMatrixWorld();
+    const seen = centre.clone().project(camera);
+    if (seen.z < 1 && Math.abs(seen.x) < .95 && Math.abs(seen.y) < .95 && !hidden(camera.position, centre, walls)) return;
+    controls.maxPolarAngle = POLAR;
+    move(frame(box, 'sejour', at.rotY, false, camera.aspect, { walls, others: [] }));
+  }
   function step(seconds: number) {
     if (!tween) return;
     tween.t = Math.min(1, tween.t + seconds / .5);
@@ -211,7 +226,7 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
     const up = chain(first.object);
     const holder = up.find(o => o.userData.uid);
     if (holder) return { kind: 'furniture', uid: holder.userData.uid, room: holder.userData.room };
-    if (up.includes(kitchenBuilder.root)) return { kind: 'kitchen' };
+    if (up.includes(kitchenBuilder.root)) return { kind: 'kitchen', bay: up.find(o => o.userData.bay)?.userData.bay ?? null };
     const lamp = up.find(o => o.parent === fixturesGroup);
     if (lamp) return { kind: 'light', room: lamp.userData.room };
     if (first.object.userData.paintRoom) return { kind: 'wall', room: first.object.userData.paintRoom };
@@ -325,12 +340,20 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
       mark();
       redraw();
     },
+    /** Outline one kitchen cabinet. */
+    selectBay(id: string | null) {
+      if (id === bay) return;
+      bay = id;
+      mark();
+      redraw();
+    },
     goTo,
     reveal,
+    revealBay,
     /** A small picture of what is on screen, without the selection outline. */
     snapshot(width = 480, height = 300) {
-      const outlined = marker.group.visible;
-      marker.group.visible = false;
+      const outlined = marker.group.visible || cabinet.group.visible, before = [marker.group.visible, cabinet.group.visible];
+      marker.group.visible = cabinet.group.visible = false;
       if (outlined) redraw();
       if (!still!.frame) still!.render();
       // Drawn again just before reading: the browser may already have cleared the canvas.
@@ -341,7 +364,7 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
       const scale = Math.min(canvas.width / width, canvas.height / height);
       const w = width * scale, h = height * scale;
       small.getContext('2d')!.drawImage(canvas, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h, 0, 0, width, height);
-      marker.group.visible = outlined;
+      [marker.group.visible, cabinet.group.visible] = before;
       if (outlined) redraw();
       return small.toDataURL('image/jpeg', .82);
     },
