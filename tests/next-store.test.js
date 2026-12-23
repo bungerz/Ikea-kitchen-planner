@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createStore } from '../src/next/store/store.ts';
 import { SEED_PIECES, defaultState } from '../src/next/store/seed.ts';
 import {
-  moveThing, placePiece, removeThing, replaceDesign, setBudget, setKitchen, setPaint, setPrefs, setPurchase, takePlaceOf,
+  moveThing, placePiece, removeThing, openVersion, setBudget, setKitchen, setPaint, setPrefs, setPurchase, takePlaceOf,
   updatePiece
 } from '../src/next/store/commands.ts';
 import { shoppingList, snapshotOf } from '../src/next/store/shopping.ts';
@@ -69,14 +69,14 @@ test('purchases survive replacing the design, and undo never drops them', () => 
   mark(store, row(store, 'piece:seed-celestin'), { status: 'ordered' });
 
   const other = { ...first, kitchen: { ...first.kitchen, doorId: 'stensund-beige' }, items: [] };
-  store.dispatch(replaceDesign(other, { fr: 'Autre idée', en: 'Another idea' }));
+  store.dispatch(openVersion('v2', other, {}, 'Autre idée'));
   const list = shoppingList(store.getState());
   assert.equal(list.rows.find(r => r.key.startsWith('kitchen:doors')).status, 'to-buy', 'another front is not bought');
   assert.deepEqual(list.elsewhere.map(r => r.status).sort(), ['bought', 'ordered']);
   assert.equal(list.committedEur, doors.totalEur + 1199);
   assert.ok(store.getState().project.pieces[sofa.id]);
 
-  store.dispatch(replaceDesign(first, { fr: 'Retour', en: 'Back' }));
+  store.dispatch(openVersion('v1', first, {}, 'Retour'));
   assert.equal(row(store, 'kitchen:doors').status, 'bought');
   store.undo(); store.undo();
   assert.equal(row(store, 'kitchen:doors').status, 'bought');

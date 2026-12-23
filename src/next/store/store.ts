@@ -6,13 +6,15 @@ export type Command = {
   apply(state: AppState): AppState;
   /** Quick repeats with the same key, such as arrow key moves, count as one step. */
   merge?: string;
+  /** Leave the undo history alone. */ silent?: boolean;
 };
 
 /* Only these parts can be undone. The library of pieces and the view settings stay. */
 const slices = {
   design: (s: AppState) => s.design,
   purchases: (s: AppState) => s.project.purchases,
-  budgetEur: (s: AppState) => s.project.budgetEur
+  budgetEur: (s: AppState) => s.project.budgetEur,
+  openVersion: (s: AppState) => s.openVersion
 };
 type Slice = keyof typeof slices;
 type Step = { label: Label; merge?: string; at: number; before: Partial<Record<Slice, unknown>>; after: Partial<Record<Slice, unknown>> };
@@ -21,7 +23,10 @@ function restore(state: AppState, values: Step['before']): AppState {
   const project = { ...state.project };
   if ('purchases' in values) project.purchases = values.purchases as AppState['project']['purchases'];
   if ('budgetEur' in values) project.budgetEur = values.budgetEur as number | null;
-  return { ...state, design: (values.design as AppState['design']) ?? state.design, project };
+  return {
+    ...state, project, design: (values.design as AppState['design']) ?? state.design,
+    openVersion: 'openVersion' in values ? values.openVersion as string | null : state.openVersion
+  };
 }
 
 export type Snapshot = {
@@ -50,6 +55,10 @@ export function createStore(initial: AppState, { save = (_: AppState): boolean =
     dispatch(command: Command): boolean {
       const next = command.apply(state);
       if (next === state) return false;
+      if (command.silent) {
+        commit(next);
+        return true;
+      }
       const step: Step = { label: command.label, merge: command.merge, at: now(), before: {}, after: {} };
       for (const [name, read] of Object.entries(slices)) {
         if (read(state) === read(next)) continue;

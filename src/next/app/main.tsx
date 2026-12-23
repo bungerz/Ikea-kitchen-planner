@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { loadState, saveState, type Storage } from '../store/persist';
 import { createStore } from '../store/store';
+import { createLibrary } from '../versions/library';
 import { App } from './App';
 import './app.css';
 
@@ -16,4 +17,7 @@ const { state, notice, writable } = loadState(storage);
 if (writable && (notice === 'imported' || notice === 'invalid')) saveState(storage, state);
 const store = createStore(state, { save: next => !writable || saveState(storage, next) });
 
-createRoot(document.getElementById('app')!).render(<App store={store} notice={notice} />);
+const library = createLibrary();
+void library.load();
+
+createRoot(document.getElementById('app')!).render(<App store={store} library={library} notice={notice} />);

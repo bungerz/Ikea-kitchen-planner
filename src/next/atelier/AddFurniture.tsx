@@ -239,7 +239,7 @@ export default function AddFurniture({ lang, piece, onAdd, onClose }: AddFurnitu
       </ol>
 
       {keyOpen && (
-        <KeyPanel t={t} hasKey={!!key} model={model}
+        <KeyPanel t={t} onSaved={() => setKeyOpen(false)} hasKey={!!key} model={model}
           onKey={value => { const ok = writeKey(value); if (ok) { setKey(readKey()); setFailure(null); } return ok; }}
           onModel={m => { setModel(m); saveModel(m); }} />
       )}

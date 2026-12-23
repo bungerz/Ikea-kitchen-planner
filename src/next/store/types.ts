@@ -54,4 +54,7 @@ export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 /** How the flat is shown. Not part of the design, not undone. */
 export type Prefs = { lang: Lang; theme: 'light' | 'dark'; sunHour: number; sunSeason: Season; ceilings: boolean };
 
-export type AppState = { design: Design; project: Project; prefs: Prefs };
+export type AppState = {
+  design: Design; project: Project; prefs: Prefs;
+  /** The saved version this design continues from. */ openVersion: string | null;
+};

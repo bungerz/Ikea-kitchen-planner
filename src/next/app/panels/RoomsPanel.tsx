@@ -4,18 +4,13 @@ import { LIGHT_FIXTURES } from '../../../catalogs/furniture.js';
 import { ROOM_WALL_SPECS } from '../../../core/floorplan.js';
 import { furnitureLine } from '../../../core/budget.js';
 import type { FurniturePiece } from '../../contracts';
-import { nameOf, setFixture, setPaint } from '../../store/commands';
+import { LAMPS, nameOf, setFixture, setPaint } from '../../store/commands';
 import { sameKind, type Problem } from '../../store/place';
 import type { Command } from '../../store/store';
 import type { AppState } from '../../store/types';
 import { PROBLEMS, ROOM_IDS, ROOM_NAMES, sizeText, useLang, type RoomId } from '../i18n';
 import { Choices, Fold } from '../ui';
 
-const LAMPS: Record<string, [string, string]> = {
-  'scandi-linen': ['Dôme en lin', 'Linen dome'], 'brass-opal': ['Globe opale et laiton', 'Opal and brass globe'],
-  'matte-black': ['Noir mat', 'Matt black'], 'natural-rattan': ['Rotin naturel', 'Natural rattan'],
-  'flush-minimal': ['Plafonnier plat', 'Flat ceiling light']
-};
 
 export type Section = 'list' | 'add' | 'paint' | 'light';
 

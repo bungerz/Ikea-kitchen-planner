@@ -26,6 +26,7 @@ export function defaultState(): AppState {
   return {
     design: designFrom(old),
     project: { pieces: { ...SEED_PIECES }, purchases: {}, budgetEur: null },
+    openVersion: null,
     prefs: { lang: 'fr', theme: 'light', sunHour: 16, sunSeason: 'summer', ceilings: true }
   };
 }

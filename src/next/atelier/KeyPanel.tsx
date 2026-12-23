@@ -6,9 +6,10 @@ interface Props {
   t: Strings; hasKey: boolean; model: ModelId;
   /** False when the browser would not keep the key. */ onKey(key: string): boolean;
   onModel(model: ModelId): void;
+  onSaved(): void;
 }
 
-export function KeyPanel({ t, hasKey, model, onKey, onModel }: Props) {
+export function KeyPanel({ t, hasKey, model, onKey, onModel, onSaved }: Props) {
   const [typed, setTyped] = useState('');
   const [failed, setFailed] = useState(false);
   const save = (event: React.FormEvent) => {
@@ -16,7 +17,9 @@ export function KeyPanel({ t, hasKey, model, onKey, onModel }: Props) {
     if (!typed.trim()) return;
     const ok = onKey(typed.trim());
     setFailed(!ok);
-    if (ok) setTyped('');
+    if (!ok) return;
+    setTyped('');
+    onSaved();
   };
   return (
     <form className="atelier-card atelier-key" id="atelier-key" onSubmit={save} autoComplete="off">

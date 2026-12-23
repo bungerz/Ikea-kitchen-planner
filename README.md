@@ -7,7 +7,7 @@
 | **Cuisine** | Choose fronts, worktop, handles, backsplash and slat screen. |
 | **Pièces** | Move, turn, replace or remove furniture, paint walls, choose lights, add a piece from photos. |
 | **Achats** | Prices, links, purchase status, total and budget. |
-| **Versions** | Recent changes. Saving and comparing versions comes next. |
+| **Versions** | Save the plan as a version, go back to any of them and continue from it, compare, or take a single choice. |
 
 ## Add a piece from photos
 
@@ -18,6 +18,8 @@ This needs your own Gemini API key from Google AI Studio. It is kept in this bro
 ## Saving
 
 Changes save automatically in the browser under a new key. On the first visit the design of the previous app is imported. Its own saves are only read, never changed.
+
+Versions are kept in the browser's IndexedDB. Purchases and the budget belong to the project, so they stay the same whichever version is open. **Versions → Sur un autre appareil** saves everything to a file that another device can open.
 
 ## Develop
 
@@ -30,7 +32,7 @@ npm test
 npm run build
 ```
 
-- `src/next/`: the app. `store` holds the design and has no 3D or interface code, `app` the interface and scene, `look` the light and materials, `furniture` the blueprint format, `atelier` the furniture workshop.
+- `src/next/`: the app. `store` holds the design and has no 3D or interface code, `app` the interface and scene, `look` the light and materials, `versions` the saved versions, `furniture` the blueprint format, `atelier` the furniture workshop.
 - `src/core/`, `src/catalogs/`, `src/builders/`: plan, rules, prices and geometry shared with the previous app.
 - Served by `npm run dev` only: `look.html` and `atelier.html` (test pages) and `old.html` (the previous app, see [its notes](docs/v3-readme.md)).
 

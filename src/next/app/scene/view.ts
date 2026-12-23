@@ -327,6 +327,24 @@ export async function createFlatView(host: HTMLElement, state: AppState, events:
     },
     goTo,
     reveal,
+    /** A small picture of what is on screen, without the selection outline. */
+    snapshot(width = 480, height = 300) {
+      const outlined = marker.group.visible;
+      marker.group.visible = false;
+      if (outlined) redraw();
+      if (!still!.frame) still!.render();
+      // Drawn again just before reading: the browser may already have cleared the canvas.
+      still!.show();
+      const small = document.createElement('canvas');
+      small.width = width;
+      small.height = height;
+      const scale = Math.min(canvas.width / width, canvas.height / height);
+      const w = width * scale, h = height * scale;
+      small.getContext('2d')!.drawImage(canvas, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h, 0, 0, width, height);
+      marker.group.visible = outlined;
+      if (outlined) redraw();
+      return small.toDataURL('image/jpeg', .82);
+    },
     /** The floor direction that an arrow key points to on screen. */
     screenAxis(key: string) {
       const forward = controls.target.clone().sub(camera.position);

@@ -4,7 +4,7 @@ import { mergeAndValidateState } from '../../core/designSchema.js';
 import { LEGACY_STORAGE_KEY, STORAGE_KEY } from '../../core/state.js';
 import { SEED_PIECES, defaultState, designFrom } from './seed.ts';
 import { shoppingList, snapshotOf } from './shopping.ts';
-import type { AppState, Purchase } from './types.ts';
+import type { AppState, Design, Purchase } from './types.ts';
 
 export const NEXT_KEY = 'cassiopee_next_v1';
 /** Where an unreadable save is copied before anything replaces it. */
@@ -40,26 +40,19 @@ function purchasesFrom(input: unknown): AppState['project']['purchases'] {
   return Object.fromEntries(Object.entries(input).filter(([, v]) => record(v))) as Record<string, Purchase>;
 }
 
-/** Throws when the save cannot be trusted as a whole. `dropped` counts skipped entries. */
-export function parseSave(raw: string): { state: AppState; dropped: number } {
-  const data = JSON.parse(raw);
-  if (!record(data) || data.format !== FORMAT) throw new Error('Not a planner save');
-  if (data.version > VERSION) throw new Newer();
-  if (data.version !== VERSION || !record(data.design) || !record(data.project)) throw new Error('Invalid save');
-  const base = defaultState(), { design, project } = data;
-  const prefs = { ...base.prefs, ...(record(data.prefs) ? data.prefs : {}) };
+/** Checks a design with the pieces it uses. Throws when it cannot be trusted as a whole. */
+export function parseDesign(design: unknown, library: unknown, prefs: AppState['prefs'] = defaultState().prefs) {
+  if (!record(design) || !Array.isArray(design.items) || !Array.isArray(design.placed) || !record(library)) {
+    throw new Error('Invalid save');
+  }
   const checked = mergeAndValidateState({
     schemaVersion: 3, kitchen: design.kitchen, items: design.items, roomPaints: design.paints,
     roomFixtures: design.fixtures, locale: prefs.lang, theme: prefs.theme,
     sunSeason: prefs.sunSeason, sunHour: prefs.sunHour
   }) as any;
-  if (!Array.isArray(design.items) || !Array.isArray(design.placed) || !record(project.pieces)) {
-    throw new Error('Invalid save');
-  }
-
   let dropped = 0;
   const pieces: Record<string, FurniturePiece> = { ...SEED_PIECES };
-  for (const [id, piece] of Object.entries(project.pieces)) {
+  for (const [id, piece] of Object.entries(library)) {
     if (validPiece(piece) && piece.id === id) pieces[id] = piece;
     else dropped++;
   }
@@ -70,11 +63,23 @@ export function parseSave(raw: string): { state: AppState; dropped: number } {
     else dropped++;
     return ok;
   });
+  return { design: { ...designFrom(checked), placed } as Design, pieces, dropped };
+}
+
+/** Throws when the save cannot be trusted as a whole. `dropped` counts skipped entries. */
+export function parseSave(raw: string): { state: AppState; dropped: number } {
+  const data = JSON.parse(raw);
+  if (!record(data) || data.format !== FORMAT) throw new Error('Not a planner save');
+  if (data.version > VERSION) throw new Newer();
+  if (data.version !== VERSION || !record(data.project)) throw new Error('Invalid save');
+  const base = defaultState(), { project } = data;
+  const prefs = { ...base.prefs, ...(record(data.prefs) ? data.prefs : {}) };
+  const { design, pieces, dropped } = parseDesign(data.design, project.pieces, prefs);
   const budget = project.budgetEur;
   return {
     dropped,
     state: {
-      design: { ...designFrom(checked), placed },
+      design, openVersion: text(data.openVersion) ? data.openVersion : null,
       project: { pieces, purchases: purchasesFrom(project.purchases), budgetEur: finite(budget) && budget >= 0 ? budget : null },
       prefs: { ...prefs, ceilings: prefs.ceilings !== false }
     }
@@ -87,7 +92,7 @@ export function importOld(raw: string): AppState {
   const base = defaultState();
   const state: AppState = {
     design: designFrom(old),
-    project: base.project,
+    project: base.project, openVersion: null,
     prefs: { ...base.prefs, lang: old.locale, theme: old.theme, sunHour: old.sunHour, sunSeason: old.sunSeason }
   };
   // Old records are keyed by line and hold the variant they were made for.
@@ -130,10 +135,10 @@ export function loadState(storage: Storage): Loaded {
   }
 }
 
-export function serialize({ design, project, prefs }: AppState): string {
+export function serialize({ design, project, prefs, openVersion }: AppState): string {
   // Untouched built-in pieces come from the app, so their updates reach old saves.
   const pieces = Object.fromEntries(Object.entries(project.pieces).filter(([id, p]) => SEED_PIECES[id] !== p));
-  return JSON.stringify({ format: FORMAT, version: VERSION, design, project: { ...project, pieces }, prefs });
+  return JSON.stringify({ format: FORMAT, version: VERSION, openVersion, design, project: { ...project, pieces }, prefs });
 }
 
 export function saveState(storage: Storage, state: AppState): boolean {

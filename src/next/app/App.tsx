@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { FurniturePiece } from '../contracts';
-import { moveThing, placePiece, removeThing, setPrefs, takePlaceOf, updatePiece, type Pose } from '../store/commands';
+import {
+  importProject, markVersion, moveThing, openVersion, placePiece, removeThing, setPrefs, takePlaceOf, updatePiece, type Pose
+} from '../store/commands';
 import { validPiece, type Notice } from '../store/persist';
 import { asItem, clampToRoom, poseInPlaceOf, spotFor, type Problem } from '../store/place';
+import { defaultState } from '../store/seed';
 import type { Command, Store } from '../store/store';
 import type { Item, Label } from '../store/types';
+import { same } from '../versions/differences';
+import { exportProject, readProject, versionOf, type Library, type Version } from '../versions/library';
 import { AddDialog } from './AddDialog';
 import { DisplayMenu } from './DisplayMenu';
 import { LangContext, ROOM_IDS, ROOM_NAMES, type RoomId } from './i18n';
 import { KitchenPanel } from './panels/KitchenPanel';
 import { RoomsPanel, type RoomActions, type Section } from './panels/RoomsPanel';
 import { ShoppingPanel } from './panels/ShoppingPanel';
-import { VersionsPanel } from './panels/VersionsPanel';
+import { VersionsPanel, type VersionActions } from './panels/VersionsPanel';
 import type { Events, FlatView } from './scene/view';
 import type { ViewId } from './scene/views';
 import { Icon } from './ui';
@@ -34,8 +39,9 @@ const NOTICES: Record<Exclude<Notice, null>, [string, string]> = {
     'This browser cannot save. Your changes will be lost when you leave.']
 };
 
-export function App({ store, notice: loadNotice }: { store: Store; notice: Notice }) {
+export function App({ store, library, notice: loadNotice }: { store: Store; library: Library; notice: Notice }) {
   const { state, canUndo, canRedo, past, saved } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { versions, status: libraryStatus } = useSyncExternalStore(library.subscribe, library.getSnapshot);
   const { prefs, design, project } = state;
   const { lang } = prefs;
   const tr = (fr: string, en: string) => lang === 'fr' ? fr : en;
@@ -171,6 +177,59 @@ export function App({ store, notice: loadNotice }: { store: Store; notice: Notic
     create: piece => setDialog({ piece })
   };
 
+  /** False, with a message, when the browser refuses to store it. */
+  const attempt = async (work: () => Promise<unknown>) => {
+    try { await work(); return true; }
+    catch {
+      say(tr('Ce navigateur n’a pas pu enregistrer cette version.', 'This browser could not store this version.'));
+      return false;
+    }
+  };
+  const saveVersion = async (name: string) => {
+    const now = store.getState(), parent = library.getSnapshot().versions.find(v => v.id === now.openVersion);
+    let picture: string | undefined;
+    try { picture = view.current?.snapshot(); } catch { /* a version without a picture is still a version */ }
+    const version = versionOf(now, name, parent?.id ?? null, picture);
+    if (!await attempt(() => library.add(version))) return false;
+    store.dispatch(markVersion(version.id));
+    // Ask the browser not to clear the versions when it runs short of space.
+    void navigator.storage?.persist?.().catch(() => {});
+    say(tr('Version enregistrée : ', 'Version saved: ') + name);
+    return true;
+  };
+  const versionActions: VersionActions = {
+    act,
+    save: saveVersion,
+    open: (version: Version) => act(openVersion(version.id, version.design, version.pieces, version.name)),
+    rename: (id, name) => attempt(() => library.rename(id, name)),
+    remove: (id: string) => attempt(async () => {
+      const parent = library.getSnapshot().versions.find(v => v.id === id)?.parentId ?? null;
+      await library.remove(id);
+      if (store.getState().openVersion === id) store.dispatch(markVersion(parent));
+    }),
+    download() {
+      const url = URL.createObjectURL(new Blob([exportProject(store.getState(), library.getSnapshot().versions)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `cassiopee-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    },
+    async load(file: File) {
+      let read: ReturnType<typeof readProject>;
+      try { read = readProject(await file.text()); }
+      catch { return say(tr('Ce fichier n’est pas un projet Cassiopée lisible.', 'This file is not a readable Cassiopée project.')); }
+      const now = store.getState(), open = library.getSnapshot().versions.find(v => v.id === now.openVersion);
+      // Work not yet in a version is kept as one before anything replaces it.
+      if (!same(open?.design ?? defaultState().design, now.design)) {
+        if (!await saveVersion(tr('Avant l’import', 'Before the import'))) return;
+      }
+      if (!await attempt(() => library.add(...read.versions))) return;
+      act(importProject(read.state, read.state.openVersion));
+      if (read.skipped) say(tr(`Projet importé, sauf ${read.skipped} éléments illisibles.`, `Project imported, except ${read.skipped} unreadable entries.`), true);
+    }
+  };
+
   const events = useRef<Events>(null!);
   events.current = {
     pick(pick) {
@@ -267,7 +326,7 @@ export function App({ store, notice: loadNotice }: { store: Store; notice: Notic
           {tab === 'rooms' && <RoomsPanel state={state} room={room} selected={selected} problem={problem}
             section={section} setSection={setSection} actions={actions} />}
           {tab === 'shopping' && <ShoppingPanel state={state} act={act} />}
-          {tab === 'versions' && <VersionsPanel past={past} />}
+          {tab === 'versions' && <VersionsPanel state={state} versions={versions} status={libraryStatus} past={past} actions={versionActions} />}
         </div>
       </div>
       {dialog && <AddDialog piece={dialog.piece} onAdd={added} onClose={() => setDialog(null)} />}

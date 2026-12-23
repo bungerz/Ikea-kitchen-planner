@@ -5,9 +5,9 @@ import type { Command } from './store.ts';
 import type { AppState, Design, Item, Kitchen, Label, Paint, Prefs, Purchase } from './types.ts';
 import { poseInPlaceOf } from './place.ts';
 
-const label = (fr: string, en: string): Label => ({ fr, en });
+export const label = (fr: string, en: string): Label => ({ fr, en });
 const named = (list: { id: string; name: string }[], id: string) => list.find(x => x.id === id)?.name ?? id;
-const roomLabel = (fr: string, en: string, room: string) =>
+export const roomLabel = (fr: string, en: string, room: string) =>
   label(`${fr} (${purchaseRoomName(room, true)})`, `${en} (${purchaseRoomName(room, false)})`);
 
 function design(state: AppState, patch: Partial<Design>): AppState {
@@ -24,7 +24,7 @@ const WOOD: Record<string, Label> = {
   oak: label('chêne', 'oak'), walnut: label('noyer', 'walnut'), black: label('noir', 'black'), white: label('blanc', 'white')
 };
 
-function kitchenLabel(key: keyof Kitchen, value: string): Label {
+export function kitchenLabel(key: keyof Kitchen, value: string): Label {
   const word = KITCHEN_WORDS[value];
   switch (key) {
     case 'doorId': return label('Façades : ' + named(DOORS, value), 'Fronts: ' + named(DOORS, value));
@@ -51,6 +51,12 @@ export function nameOf(state: AppState, uid: string, fr: boolean): string {
   const placed = state.design.placed.find(p => p.uid === uid);
   return (placed && state.project.pieces[placed.pieceId]?.name) || (fr ? 'Meuble' : 'Furniture');
 }
+
+export const LAMPS: Record<string, [string, string]> = {
+  'scandi-linen': ['Dôme en lin', 'Linen dome'], 'brass-opal': ['Globe opale et laiton', 'Opal and brass globe'],
+  'matte-black': ['Noir mat', 'Matt black'], 'natural-rattan': ['Rotin naturel', 'Natural rattan'],
+  'flush-minimal': ['Plafonnier plat', 'Flat ceiling light']
+};
 
 export type Pose = { x: number; z: number; rotY: number };
 
@@ -169,7 +175,46 @@ export function setPrefs(patch: Partial<Prefs>): Command {
   };
 }
 
-/** Put a whole design in place, keeping pieces and purchases. Used to switch versions. */
-export function replaceDesign(next: Design, name: Label): Command {
-  return { label: name, apply: s => s.design === next ? s : design(s, next) };
+/** Continue from a saved version. Pieces already in the library and purchases stay as they are. */
+export function openVersion(id: string, next: Design, pieces: Record<string, FurniturePiece>, name: string): Command {
+  return {
+    label: label('Version ouverte : ' + name, 'Version opened: ' + name),
+    apply: s => s.design === next && s.openVersion === id ? s : {
+      ...s, design: next, openVersion: id, project: { ...s.project, pieces: { ...pieces, ...s.project.pieces } }
+    }
+  };
+}
+
+/** Note which version the design continues from. Saving is not a change to undo. */
+export function markVersion(id: string | null): Command {
+  return {
+    label: label('Version enregistrée', 'Version saved'), silent: true,
+    apply: s => s.openVersion === id ? s : { ...s, openVersion: id }
+  };
+}
+
+/** Take one choice from another version. */
+export function takeChoice(difference: { label: Label; apply(design: Design): Design }, pieces: Record<string, FurniturePiece>): Command {
+  return {
+    label: difference.label,
+    apply(s) {
+      const next = difference.apply(s.design);
+      return next === s.design ? s : { ...s, design: next, project: { ...s.project, pieces: { ...pieces, ...s.project.pieces } } };
+    }
+  };
+}
+
+/** Bring in a project saved to a file on another device. */
+export function importProject(from: AppState, openVersion: string | null): Command {
+  return {
+    label: label('Projet importé', 'Project imported'),
+    apply: s => ({
+      ...s, design: from.design, openVersion,
+      project: {
+        pieces: { ...s.project.pieces, ...from.project.pieces },
+        purchases: { ...s.project.purchases, ...from.project.purchases },
+        budgetEur: from.project.budgetEur ?? s.project.budgetEur
+      }
+    })
+  };
 }
