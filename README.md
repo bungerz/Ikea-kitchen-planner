@@ -13,7 +13,7 @@
 
 **Pièces → Ajouter → Ajouter un meuble.** Give one to four photos and the product's dimensions. An AI model describes the piece as data (`src/next/furniture/blueprint.ts`), never as code, and the app checks it against the dimensions before building it. Prices and dimensions are never estimated.
 
-This needs your own Anthropic API key. It is kept in this browser only, and requests go straight from the browser to Anthropic, which bills them to your account. Without a key, four example pieces are available.
+This needs your own Gemini API key from Google AI Studio. It is kept in this browser only, and requests go straight from the browser to Google. Without a key, four example pieces are available.
 
 ## Saving
 

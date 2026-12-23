@@ -7,12 +7,12 @@ import { AtelierError } from '../src/next/atelier/ai/errors.ts';
 const table = () => JSON.parse(readFileSync(new URL('../src/next/furniture/table.json', import.meta.url)));
 const PHOTO = 'data:image/jpeg;base64,AAAA';
 const product = (extra = {}) => ({ name: 'Table', mount: 'floor', size: [1.1, .75, 1.1], lang: 'fr', photos: [PHOTO], ...extra });
-const usage = { input: 1, output: 1, cacheWrite: 0, cacheRead: 0, searches: 0 };
+const usage = { input: 1, output: 1, cached: 0 };
 
-let calls = 0;
-const call = (name, input) => ({ stop: 'tool_use', content: [{ type: 'tool_use', id: `t${++calls}`, name, input }] });
+const say = text => ({ stop: 'done', text, turn: { role: 'model', raw: { said: text } } });
+const answer = value => say(JSON.stringify(value));
 const submit = (blueprint = table(), assumptions = ['Dos supposé plein.']) =>
-  call('submit_model', { view: { azimuth: 25, elevation: 18 }, blueprint, assumptions });
+  answer({ view: { azimuth: 25, elevation: 18 }, blueprint, assumptions });
 /** The table without its top: too low for its sheet. */
 const short = () => ({ ...table(), parts: table().parts.filter(p => p.shape !== 'slab') });
 const broken = () => ({ ...table(), colour: 'oak' });
@@ -23,23 +23,20 @@ function fake(...replies) {
   return {
     requests, stages,
     run: {
-      model: 'claude-opus-5-6',
+      model: 'gemini-helium',
       onStage: stage => stages.push(stage),
       provider: {
         async send(request) {
           requests.push(structuredClone(request));
           const reply = replies.shift();
           if (!reply) throw new Error('one request too many');
-          return { usage, model: 'claude-opus-5-6', ...reply };
+          return { usage, model: 'gemini-helium', ...reply };
         }
       }
     }
   };
 }
-const lastText = request => {
-  const block = request.messages.at(-1).content.at(-1);
-  return block.text ?? block.content;
-};
+const lastText = request => request.turns.at(-1).parts.at(-1).text;
 const code = expected => error => error instanceof AtelierError && error.code === expected;
 
 test('a good answer is built at the size and place the user gave', async () => {
@@ -52,10 +49,9 @@ test('a good answer is built at the size and place the user gave', async () => {
   assert.deepEqual(model.view, { azimuth: 25, elevation: 18 });
   assert.deepEqual(model.assumptions, ['Dos supposé plein.']);
   const [request] = ai.requests;
-  assert.deepEqual(request.tools.map(t => t.name), ['submit_model', 'keep_model']);
-  assert.deepEqual(request.messages[0].content.map(c => c.type), ['text', 'image', 'text', 'text']);
-  assert.equal(request.messages[0].content[1].source.data, 'AAAA');
-  assert.match(request.messages[0].content[2].text, /"width":1.1,"height":0.75,"depth":1.1.*French/);
+  assert.deepEqual(request.turns[0].parts.map(p => Object.keys(p)[0]), ['text', 'image', 'text', 'text']);
+  assert.equal(request.turns[0].parts[1].image, PHOTO);
+  assert.match(request.turns[0].parts[2].text, /"width":1.1,"height":0.75,"depth":1.1.*French/);
   assert.match(request.system, /is information about the product|are information about the product/);
 });
 
@@ -65,10 +61,9 @@ test('an invalid blueprint is sent back with the reason, then repaired', async (
   assert.equal(model.problem, undefined);
   assert.deepEqual(ai.stages, ['write', 'repair']);
   const [, second] = ai.requests;
-  assert.deepEqual(second.messages.map(m => m.role), ['user', 'assistant', 'user']);
-  const [answer] = second.messages[2].content;
-  assert.deepEqual([answer.type, answer.tool_use_id, answer.is_error], ['tool_result', second.messages[1].content[0].id, true]);
-  assert.match(answer.content, /Invalid blueprint: .*colour is not a known field/);
+  assert.deepEqual(second.turns.map(t => t.role), ['user', 'model', 'user']);
+  assert.deepEqual(second.turns[1].raw, { said: submit(broken()).text }, 'its own turn goes back as it came');
+  assert.match(lastText(second), /Invalid blueprint: .*colour is not a known field/);
 });
 
 test('a wrong size is measured, explained and repaired', async () => {
@@ -78,10 +73,11 @@ test('a wrong size is measured, explained and repaired', async () => {
   assert.match(lastText(ai.requests[1]), /Wrong size\..*height .* cm.*110\.0 x 75\.0 x 110\.0 cm/);
 });
 
-test('an answer without the tool is asked for again', async () => {
-  const ai = fake({ stop: 'end_turn', content: [{ type: 'text', text: 'Voici.' }] }, submit());
+test('an answer that is not JSON is asked for again, and a code fence is no problem', async () => {
+  const ai = fake(say('Voici.'), say('```json\n' + submit().text + '\n```'));
   await createModel(product(), ai.run);
-  assert.match(lastText(ai.requests[1]), /did not call submit_model/);
+  assert.equal(ai.requests.length, 2);
+  assert.match(lastText(ai.requests[1]), /not one valid JSON object/);
 });
 
 test('after two repairs a wrong size is kept and flagged', async () => {
@@ -99,8 +95,8 @@ test('after two repairs without a buildable model it gives up cleanly', async ()
 });
 
 test('a refusal or a cut-off answer is reported as such', async () => {
-  await assert.rejects(createModel(product(), fake({ stop: 'refusal', content: [] }).run), code('refusal'));
-  await assert.rejects(createModel(product(), fake({ stop: 'max_tokens', content: [] }).run), code('truncated'));
+  await assert.rejects(createModel(product(), fake({ ...say(''), stop: 'refusal' }).run), code('refusal'));
+  await assert.rejects(createModel(product(), fake({ ...say('{'), stop: 'truncated' }).run), code('truncated'));
 });
 
 test('cancelling stops the loop, with no further request', async () => {
@@ -122,14 +118,14 @@ const first = async () => createModel(product(), fake(submit()).run);
 
 test('the self-review keeps the better model', async () => {
   const model = await first();
-  const kept = await reviewModel(product(), model, renders, fake(call('keep_model', { reason: 'close' })).run);
+  const kept = await reviewModel(product(), model, renders, fake(answer({ keep: 'close' })).run);
   assert.deepEqual([kept.changed, kept.model], [false, model]);
 
   const better = { ...table(), finishes: Object.fromEntries(Object.entries(table().finishes).map(([k, f]) => [k, { ...f, color: '#3b2314' }])) };
   const ai = fake(submit(better));
   const improved = await reviewModel(product(), model, renders, ai.run);
   assert.equal(improved.changed, true);
-  assert.equal(ai.requests[0].messages[0].content.filter(c => c.type === 'image').length, 3);
+  assert.equal(ai.requests[0].turns[0].parts.filter(p => p.image).length, 3);
 
   const worse = await reviewModel(product(), model, renders, fake(submit(short()), submit(short()), submit(short())).run);
   assert.deepEqual([worse.changed, worse.model], [false, model]);
@@ -143,18 +139,12 @@ test('a correction sends the request with the current blueprint', async () => {
   await refineModel(product(), model, 'pieds plus fins', renders, ai.run);
   const [request] = ai.requests;
   assert.match(lastText(request), /pieds plus fins/);
-  assert.ok(request.messages[0].content.some(c => c.text?.startsWith('Current blueprint:\n{"view"')));
+  assert.ok(request.turns[0].parts.some(p => p.text?.startsWith('Current blueprint:\n{"view"')));
 });
 
-const fetched = (ok, data, stop = 'end_turn') => ({
-  stop,
-  content: [
-    { type: 'server_tool_use', id: 's1', name: 'web_fetch', input: {} },
-    { type: 'web_fetch_tool_result', tool_use_id: 's1', content: ok
-      ? { type: 'web_fetch_result', url: 'https://shop.example/a', content: {} }
-      : { type: 'web_fetch_tool_result_error', error_code: 'url_not_accessible' } },
-    { type: 'text', text: JSON.stringify({ values_from: 'page', name: 'Fauteuil', price_eur: 349.9, width_cm: 74, height_cm: 77.5, depth_cm: 73, mount: 'floor', note: '', ...data }) }
-  ]
+const fetched = (ok, data) => ({
+  ...answer({ values_from: 'page', name: 'Fauteuil', price_eur: 349.9, width_cm: 74, height_cm: 77.5, depth_cm: 73, mount: 'floor', note: '', ...data }),
+  read: ok, searched: false
 });
 
 test('a blocked link gives no values, even if the model offers some', async () => {
@@ -167,16 +157,22 @@ test('a missing price stays null and impossible figures are dropped', async () =
   const found = await lookupProduct('https://shop.example/a', 'fr', ai.run);
   assert.deepEqual([found.blocked, found.from, found.price, found.width, found.depth, found.mount], [false, 'page', null, 74, null, null]);
   const [request] = ai.requests;
-  assert.deepEqual(request.tools.map(t => [t.name, t.allowed_callers]), [['web_fetch', ['direct']], ['web_search', ['direct']]]);
+  assert.deepEqual(request.web, { search: true });
   assert.ok(request.schema.required.includes('price_eur'));
 });
 
-test('a paused lookup is resumed with what came so far', async () => {
-  const pause = { stop: 'pause_turn', content: [{ type: 'server_tool_use', id: 's0', name: 'web_search', input: {} }] };
-  const ai = fake(pause, fetched(true));
-  const found = await lookupProduct('https://shop.example/a', 'en', ai.run);
-  assert.equal(found.price, 349.9);
-  assert.equal(ai.requests[1].messages[1].role, 'assistant');
+test('without search, as with a free key, the link itself is still read', async () => {
+  const ai = fake(fetched(true)), send = ai.run.provider.send;
+  let first = true;
+  ai.run.provider.send = async request => {
+    if (!first) return send(request);
+    first = false;
+    throw new AtelierError('rate');
+  };
+  assert.equal((await lookupProduct('https://shop.example/a', 'en', ai.run)).price, 349.9);
+  assert.deepEqual(ai.requests[0].web, { search: false });
+  ai.run.provider.send = async () => { throw new AtelierError('auth'); };
+  await assert.rejects(lookupProduct('https://shop.example/a', 'en', ai.run), code('auth'));
 });
 
 test('only plain web links are read, without tracking', () => {

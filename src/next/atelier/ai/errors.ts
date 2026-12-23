@@ -1,6 +1,6 @@
 export type ErrorCode =
   | 'auth' | 'billing' | 'permission' | 'model' | 'rate' | 'overloaded' | 'server' | 'network' | 'timeout'
-  | 'request' | 'refusal' | 'truncated' | 'invalid';
+  | 'plan' | 'request' | 'refusal' | 'truncated' | 'invalid';
 
 /** An error the workshop can explain in plain words. `detail` never holds a key. */
 export class AtelierError extends Error {

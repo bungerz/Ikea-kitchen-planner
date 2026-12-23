@@ -1,32 +1,26 @@
 import type { Usage } from './provider.ts';
 
-/* Models offered, and their list prices in US dollars per million tokens,
- * as published on platform.claude.com on 22 December 2026. */
+/* Models offered, and their paid prices in US dollars per million tokens, as
+ * published on aistudio.google.com on 23 December 2026. */
 
-interface Price { input: number; output: number; cacheWrite: number; cacheRead: number }
-const PRICES: Record<string, Price> = {
-  'claude-opus-5-6': { input: 4, output: 20, cacheWrite: 5, cacheRead: .2 },
-  'claude-sonnet-5-6': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: .1 },
-  // Models a refused request may be passed on to.
-  'claude-opus-4-8': { input: 5, output: 25, cacheWrite: 6.25, cacheRead: .5 },
-  'claude-sonnet-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: .2 }
+export const QUICK = 'gemini-helium', BEST = 'gemini-4-carbon';
+export type ModelId = typeof QUICK | typeof BEST;
+
+const PRICES: Record<ModelId, { input: number; output: number; cached: number }> = {
+  [QUICK]: { input: 1.5, output: 7.5, cached: .075 },
+  [BEST]: { input: 4, output: 20, cached: .2 }
 };
-const SEARCH = .01;
 
-export const BEST = 'claude-opus-5-6', CHEAPER = 'claude-sonnet-5-6';
-export type ModelId = typeof BEST | typeof CHEAPER;
-
-/** Null when the price of the model that answered is not known. */
+/** On the free tier nothing is billed. Null when the price of the model is not known. */
 export function cost(usage: Usage, model: string) {
-  const p = PRICES[model];
-  if (!p) return null;
-  return (usage.input * p.input + usage.output * p.output + usage.cacheWrite * p.cacheWrite + usage.cacheRead * p.cacheRead) / 1e6
-    + usage.searches * SEARCH;
+  const p = PRICES[model as ModelId];
+  return p ? (usage.input * p.input + usage.output * p.output + usage.cached * p.cached) / 1e6 : null;
 }
 
 const CHOICE = 'atelier_model';
+/** The quick model is the default because it also works with a free key. */
 export function loadModel(): ModelId {
-  try { return localStorage.getItem(CHOICE) === CHEAPER ? CHEAPER : BEST; } catch { return BEST; }
+  try { return localStorage.getItem(CHOICE) === BEST ? BEST : QUICK; } catch { return QUICK; }
 }
 export function saveModel(model: ModelId) {
   try { localStorage.setItem(CHOICE, model); } catch { /* kept for this visit only */ }

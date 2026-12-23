@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AddFurnitureProps, FurniturePiece } from '../contracts.ts';
 import { buildBlueprint, type Blueprint } from '../furniture/blueprint.ts';
-import { anthropicProvider } from './ai/anthropic.ts';
 import { AtelierError, type ErrorCode } from './ai/errors.ts';
+import { geminiProvider } from './ai/gemini.ts';
 import { readKey, writeKey } from './ai/key.ts';
 import { cost, loadModel, saveModel, type ModelId } from './ai/models.ts';
 import { cleanUrl, createModel, lookupProduct, refineModel, reviewModel, type Candidate, type Product, type Run, type Stage } from './ai/pipeline.ts';
@@ -77,7 +77,7 @@ export default function AddFurniture({ lang, piece, onAdd, onClose }: AddFurnitu
     const timer = setInterval(() => setJob(j => j && { ...j, seconds: Math.round((Date.now() - started) / 1000) }), 1000);
     let painted = 0;
     const run: Run = {
-      provider: anthropicProvider(key), model, signal: mine.signal,
+      provider: geminiProvider(key), model, signal: mine.signal,
       onStage: (stage, repair = 0) => setJob(j => j && { ...j, stage, repair, characters: 0 }),
       onProgress: characters => {
         if (Date.now() - painted < 300) return;
@@ -87,7 +87,7 @@ export default function AddFurniture({ lang, piece, onAdd, onClose }: AddFurnitu
       onUsage: (usage, served) => setSpent(s => {
         const price = cost(usage, served);
         return {
-          tokens: s.tokens + usage.input + usage.output + usage.cacheRead + usage.cacheWrite,
+          tokens: s.tokens + usage.input + usage.output + usage.cached,
           cost: s.cost + (price ?? 0), unknown: s.unknown || price === null
         };
       })
